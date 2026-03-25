@@ -30,6 +30,7 @@ export interface ProviderInfo {
   prefixes?: string[];
   hasOAuth?: boolean;
   dashboardUrl?: string;
+  valueLabel?: string;
 }
 
 export const PROVIDER_REGISTRY: ProviderInfo[] = [
@@ -57,6 +58,7 @@ export const PROVIDER_REGISTRY: ProviderInfo[] = [
   // Search Providers
   { id: "tavily",    label: "Tavily Search",      category: "search", envVar: "TAVILY_API_KEY",  dashboardUrl: "tavily.com/app/api-keys" },
   { id: "brave",     label: "Brave Search",       category: "search", envVar: "BRAVE_API_KEY",   dashboardUrl: "brave.com/search/api" },
+  { id: "searxng",   label: "SearXNG",            category: "search", envVar: "SEARXNG_BASE_URL", valueLabel: "Base URL" },
 
   // Remote Integrations
   { id: "discord_bot",  label: "Discord Bot",     category: "remote", envVar: "DISCORD_BOT_TOKEN" },
@@ -169,7 +171,9 @@ export function getAllKeyStatuses(auth: AuthStorage): KeyStatus[] {
       const desc =
         creds.length > 1
           ? `${creds.length} keys (round-robin)`
-          : describeCredential(firstCred);
+          : provider.valueLabel === "Base URL" && firstCred.type === "api_key"
+            ? `Base URL (${(firstCred as ApiKeyCredential).key})`
+            : describeCredential(firstCred);
       return {
         provider,
         configured: true,
@@ -308,7 +312,7 @@ export async function handleAddKey(
 
   // API key input
   const input = await ctx.ui.input(
-    `API key for ${provider.label}:`,
+    `${provider.valueLabel ?? "API key"} for ${provider.label}:`,
     provider.envVar ? `or set ${provider.envVar} env var` : "paste your key here",
   );
 
@@ -335,7 +339,8 @@ export async function handleAddKey(
     process.env[provider.envVar] = key;
   }
 
-  ctx.ui.notify(`Key saved for ${provider.label}: ${maskKey(key)}`, "success");
+  const displayValue = provider.valueLabel === "Base URL" ? key : maskKey(key);
+  ctx.ui.notify(`${provider.valueLabel ?? "Key"} saved for ${provider.label}: ${displayValue}`, "success");
   return true;
 }
 
@@ -461,6 +466,10 @@ const TEST_ENDPOINTS: Record<string, { url: string; method?: string; headers?: (
     url: "https://api.search.brave.com/res/v1/web/search?q=test&count=1",
     headers: (key) => ({ "X-Subscription-Token": key }),
   },
+  searxng: {
+    url: "",
+    headers: () => ({ Accept: "application/json" }),
+  },
   tavily: {
     url: "https://api.tavily.com/search",
     method: "POST",
@@ -518,6 +527,8 @@ export async function testProviderKey(
   let url = endpoint.url;
   if (provider.id === "telegram_bot") {
     url = `https://api.telegram.org/bot${key}/getMe`;
+  } else if (provider.id === "searxng") {
+    url = `${key.replace(/\/+$/, "")}/search?q=test&format=json`;
   }
 
   // Special handling for Tavily (API key in body)
@@ -645,12 +656,15 @@ export async function handleRotateKey(
 
   // Show current key(s)
   const currentDesc = apiKeyCreds.map((c) => maskKey(c.key)).join(", ");
-  ctx.ui.notify(`Current key${apiKeyCreds.length > 1 ? "s" : ""}: ${currentDesc}`, "info");
+  const currentValueDesc = provider.valueLabel === "Base URL"
+    ? apiKeyCreds.map((c) => c.key).join(", ")
+    : currentDesc;
+  ctx.ui.notify(`Current ${provider.valueLabel?.toLowerCase() ?? "key"}${apiKeyCreds.length > 1 ? "s" : ""}: ${currentValueDesc}`, "info");
 
   // Prompt for new key
   const input = await ctx.ui.input(
-    `New API key for ${provider.label}:`,
-    "paste your new key here",
+    `New ${provider.valueLabel ?? "API key"} for ${provider.label}:`,
+    provider.valueLabel === "Base URL" ? "paste the new URL here" : "paste your new key here",
   );
 
   if (input === null || input === undefined) return false;
@@ -707,7 +721,8 @@ export async function handleRotateKey(
     process.env[provider.envVar] = newKey;
   }
 
-  ctx.ui.notify(`Key rotated for ${provider.label}: ${maskKey(newKey)}`, "success");
+  const displayValue = provider.valueLabel === "Base URL" ? newKey : maskKey(newKey);
+  ctx.ui.notify(`${provider.valueLabel ?? "Key"} rotated for ${provider.label}: ${displayValue}`, "success");
   return true;
 }
 

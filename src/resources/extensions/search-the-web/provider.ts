@@ -1,7 +1,7 @@
 /**
  * Search provider selection and preference management.
  *
- * Single source of truth for which search backend (Tavily vs Brave) to use.
+ * Single source of truth for which search backend (Tavily vs Brave vs SearXNG) to use.
  * Reads API keys from process.env at call time (not module load time) so
  * hot-reloaded keys work. Preference is stored in auth.json under the
  * synthetic provider key `search_provider` as { type: "api_key", key: "tavily" | "brave" | "auto" }.
@@ -20,10 +20,10 @@ import { resolveSearchProviderFromPreferences } from '../gsd/preferences.js'
 const gsdHome = process.env.GSD_HOME || join(homedir(), '.gsd')
 const authFilePath = join(gsdHome, 'agent', 'auth.json')
 
-export type SearchProvider = 'tavily' | 'brave' | 'ollama'
+export type SearchProvider = 'tavily' | 'brave' | 'ollama' | 'searxng'
 export type SearchProviderPreference = SearchProvider | 'auto'
 
-const VALID_PREFERENCES = new Set<string>(['tavily', 'brave', 'ollama', 'auto'])
+const VALID_PREFERENCES = new Set<string>(['tavily', 'brave', 'ollama', 'searxng', 'auto'])
 const PREFERENCE_KEY = 'search_provider'
 
 /** Returns the Tavily API key from the environment, or empty string if not set. */
@@ -34,6 +34,11 @@ export function getTavilyApiKey(): string {
 /** Returns the Brave API key from the environment, or empty string if not set. */
 export function getBraveApiKey(): string {
   return process.env.BRAVE_API_KEY || ''
+}
+
+/** Returns the SearXNG base URL from the environment, or empty string if not set. */
+export function getSearxngBaseUrl(): string {
+  return process.env.SEARXNG_BASE_URL?.trim() || ''
 }
 
 /** Standard headers for Brave Search API requests. */
@@ -95,10 +100,12 @@ export function resolveSearchProvider(overridePreference?: string): SearchProvid
   const tavilyKey = getTavilyApiKey()
   const braveKey = getBraveApiKey()
   const ollamaKey = getOllamaApiKey()
+  const searxngBaseUrl = getSearxngBaseUrl()
 
   const hasTavily = tavilyKey.length > 0
   const hasBrave = braveKey.length > 0
   const hasOllama = ollamaKey.length > 0
+  const hasSearxng = searxngBaseUrl.length > 0
 
   // Determine effective preference
   let pref: SearchProviderPreference
@@ -121,6 +128,7 @@ export function resolveSearchProvider(overridePreference?: string): SearchProvid
     if (hasTavily) return 'tavily'
     if (hasBrave) return 'brave'
     if (hasOllama) return 'ollama'
+    if (hasSearxng) return 'searxng'
     return null
   }
 
@@ -128,6 +136,7 @@ export function resolveSearchProvider(overridePreference?: string): SearchProvid
     if (hasTavily) return 'tavily'
     if (hasBrave) return 'brave'
     if (hasOllama) return 'ollama'
+    if (hasSearxng) return 'searxng'
     return null
   }
 
@@ -135,6 +144,7 @@ export function resolveSearchProvider(overridePreference?: string): SearchProvid
     if (hasBrave) return 'brave'
     if (hasTavily) return 'tavily'
     if (hasOllama) return 'ollama'
+    if (hasSearxng) return 'searxng'
     return null
   }
 
@@ -142,6 +152,15 @@ export function resolveSearchProvider(overridePreference?: string): SearchProvid
     if (hasOllama) return 'ollama'
     if (hasTavily) return 'tavily'
     if (hasBrave) return 'brave'
+    if (hasSearxng) return 'searxng'
+    return null
+  }
+
+  if (pref === 'searxng') {
+    if (hasSearxng) return 'searxng'
+    if (hasTavily) return 'tavily'
+    if (hasBrave) return 'brave'
+    if (hasOllama) return 'ollama'
     return null
   }
 

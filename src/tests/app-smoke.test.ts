@@ -214,6 +214,7 @@ test("loadStoredEnvKeys hydrates process.env from auth.json", async () => {
     brave: { type: "api_key", key: "test-brave-key" },
     brave_answers: { type: "api_key", key: "test-answers-key" },
     context7: { type: "api_key", key: "test-ctx7-key" },
+    searxng: { type: "api_key", key: "http://localhost:8086" },
     tavily: { type: "api_key", key: "test-tavily-key" },
     telegram_bot: { type: "api_key", key: "test-telegram-key" },
     "custom-openai": { type: "api_key", key: "test-custom-openai-key" },
@@ -222,7 +223,7 @@ test("loadStoredEnvKeys hydrates process.env from auth.json", async () => {
   // Clear any existing env vars
   const envVarsToRestore = [
     "BRAVE_API_KEY", "BRAVE_ANSWERS_KEY", "CONTEXT7_API_KEY",
-    "JINA_API_KEY", "TAVILY_API_KEY", "TELEGRAM_BOT_TOKEN",
+    "JINA_API_KEY", "SEARXNG_BASE_URL", "TAVILY_API_KEY", "TELEGRAM_BOT_TOKEN",
     "CUSTOM_OPENAI_API_KEY",
   ];
   const origValues: Record<string, string | undefined> = {};
@@ -239,6 +240,7 @@ test("loadStoredEnvKeys hydrates process.env from auth.json", async () => {
     assert.equal(process.env.BRAVE_ANSWERS_KEY, "test-answers-key", "BRAVE_ANSWERS_KEY hydrated");
     assert.equal(process.env.CONTEXT7_API_KEY, "test-ctx7-key", "CONTEXT7_API_KEY hydrated");
     assert.equal(process.env.JINA_API_KEY, undefined, "JINA_API_KEY not set (not in auth)");
+    assert.equal(process.env.SEARXNG_BASE_URL, "http://localhost:8086", "SEARXNG_BASE_URL hydrated");
     assert.equal(process.env.TAVILY_API_KEY, "test-tavily-key", "TAVILY_API_KEY hydrated");
     assert.equal(process.env.TELEGRAM_BOT_TOKEN, "test-telegram-key", "TELEGRAM_BOT_TOKEN hydrated");
     assert.equal(process.env.CUSTOM_OPENAI_API_KEY, "test-custom-openai-key", "CUSTOM_OPENAI_API_KEY hydrated");

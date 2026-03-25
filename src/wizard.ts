@@ -13,6 +13,7 @@ export function loadStoredEnvKeys(authStorage: AuthStorage): void {
     ['brave_answers', 'BRAVE_ANSWERS_KEY'],
     ['context7',      'CONTEXT7_API_KEY'],
     ['jina',          'JINA_API_KEY'],
+    ['searxng',       'SEARXNG_BASE_URL'],
     ['tavily',        'TAVILY_API_KEY'],
     ['slack_bot',     'SLACK_BOT_TOKEN'],
     ['discord_bot',   'DISCORD_BOT_TOKEN'],

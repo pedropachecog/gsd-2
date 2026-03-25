@@ -233,7 +233,7 @@ test("runProviderChecks returns error for Anthropic when no key present", () => 
 
 test("runProviderChecks optional providers have required=false", () => {
   const results = runProviderChecks();
-  const optional = results.filter(r => ["brave", "tavily", "jina", "context7"].includes(r.name));
+  const optional = results.filter(r => ["brave", "tavily", "searxng", "jina", "context7"].includes(r.name));
   for (const r of optional) {
     assert.equal(r.required, false, `${r.name} should not be required`);
   }
@@ -241,15 +241,15 @@ test("runProviderChecks optional providers have required=false", () => {
 
 test("runProviderChecks optional providers show unconfigured when no key", () => {
   withEnv(
-    { BRAVE_API_KEY: undefined, TAVILY_API_KEY: undefined, JINA_API_KEY: undefined, CONTEXT7_API_KEY: undefined },
+    { BRAVE_API_KEY: undefined, TAVILY_API_KEY: undefined, SEARXNG_BASE_URL: undefined, JINA_API_KEY: undefined, CONTEXT7_API_KEY: undefined },
     () => {
       const origHome = process.env.HOME;
       process.env.HOME = mkdtempSync(join(tmpdir(), "gsd-providers-test-"));
       try {
         const results = runProviderChecks();
-        const brave = results.find(r => r.name === "brave");
-        assert.ok(brave, "brave should be present");
-        assert.equal(brave!.status, "unconfigured", "should be unconfigured");
+        const searxng = results.find(r => r.name === "searxng");
+        assert.ok(searxng, "searxng should be present");
+        assert.equal(searxng!.status, "unconfigured", "should be unconfigured");
       } finally {
         rmSync(process.env.HOME!, { recursive: true, force: true });
         process.env.HOME = origHome;
@@ -259,11 +259,11 @@ test("runProviderChecks optional providers show unconfigured when no key", () =>
 });
 
 test("runProviderChecks optional providers show ok when key set", () => {
-  withEnv({ BRAVE_API_KEY: "test-brave-key" }, () => {
+  withEnv({ SEARXNG_BASE_URL: "http://localhost:8086" }, () => {
     const results = runProviderChecks();
-    const brave = results.find(r => r.name === "brave");
-    assert.ok(brave, "brave should be present");
-    assert.equal(brave!.status, "ok", "should be ok when env var set");
+    const searxng = results.find(r => r.name === "searxng");
+    assert.ok(searxng, "searxng should be present");
+    assert.equal(searxng!.status, "ok", "should be ok when env var set");
   });
 });
 

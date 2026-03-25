@@ -27,7 +27,21 @@ import { normalizeQuery, extractDomain } from "./url-utils.js";
 import { formatLLMContext, type LLMContextSnippet, type LLMContextSource } from "./format.js";
 import type { TavilyResult, TavilySearchResponse } from "./tavily.js";
 import { publishedDateToAge } from "./tavily.js";
-import { getTavilyApiKey, getOllamaApiKey, getBraveApiKey, braveHeaders, resolveSearchProvider } from "./provider.js";
+import {
+  getTavilyApiKey,
+  getOllamaApiKey,
+  getBraveApiKey,
+  getSearxngBaseUrl,
+  braveHeaders,
+  resolveSearchProvider,
+} from "./provider.js";
+import {
+  buildSearxngSearchUrl,
+  getSearxngPublishedDate,
+  type SearxngResult,
+  type SearxngSearchResponse,
+} from "./searxng.js";
+import { fetchOnePage } from "./tool-fetch-page.js";
 
 // =============================================================================
 // Types
@@ -79,7 +93,7 @@ interface LLMContextDetails {
   errorKind?: string;
   error?: string;
   retryAfterMs?: number;
-  provider?: 'tavily' | 'brave' | 'ollama';
+  provider?: 'tavily' | 'brave' | 'ollama' | 'searxng';
 }
 
 // =============================================================================
@@ -270,6 +284,68 @@ async function executeOllamaLLMContext(
 }
 
 // =============================================================================
+// SearXNG LLM Context Execution
+// =============================================================================
+
+/**
+ * Execute a search_and_read query against a SearXNG instance.
+ *
+ * Uses SearXNG for discovery, then fetches the top page URLs through the
+ * shared page-extraction path used by fetch_page.
+ */
+async function executeSearxngLLMContext(
+  params: { query: string; maxTokens: number; maxUrls: number; count: number; threshold: string },
+  signal?: AbortSignal,
+): Promise<{ cached: CachedLLMContext; latencyMs: number; rateLimit?: RateLimitInfo }> {
+  const scoreThreshold = THRESHOLD_TO_SCORE[params.threshold] ?? 0.5;
+  const url = buildSearxngSearchUrl(getSearxngBaseUrl(), { query: params.query });
+
+  const timed = await fetchWithRetryTimed(url.toString(), {
+    method: "GET",
+    headers: { "Accept": "application/json" },
+    signal,
+  }, 2);
+
+  const data: SearxngSearchResponse = await timed.response.json();
+  const ranked = (data.results || [])
+    .filter((result): result is SearxngResult => typeof result?.url === "string" && result.url.length > 0)
+    .filter((result) => (typeof result.score === "number" ? result.score : 1) >= scoreThreshold)
+    .sort((a, b) => (typeof b.score === "number" ? b.score : 1) - (typeof a.score === "number" ? a.score : 1))
+    .slice(0, Math.min(params.maxUrls, params.count));
+
+  const fetched = await Promise.all(
+    ranked.map(async (result) => {
+      try {
+        const page = await fetchOnePage(result.url, { signal });
+        if (!page.content || page.content.length < 50) {
+          return null;
+        }
+
+        const score = typeof result.score === "number" ? result.score : 1;
+        return {
+          title: result.title || page.title || "(untitled)",
+          url: result.url,
+          content: result.content || page.content,
+          raw_content: page.content,
+          score,
+          published_date: getSearxngPublishedDate(result) ?? null,
+        } satisfies TavilyResult;
+      } catch {
+        return null;
+      }
+    }),
+  );
+
+  const cached = budgetContent(
+    fetched.filter((result): result is TavilyResult => result !== null),
+    params.maxTokens,
+    scoreThreshold,
+  );
+
+  return { cached, latencyMs: timed.latencyMs, rateLimit: timed.rateLimit };
+}
+
+// =============================================================================
 // Tool Registration
 // =============================================================================
 
@@ -334,7 +410,7 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
       const provider = resolveSearchProvider();
       if (!provider) {
         return {
-          content: [{ type: "text", text: "search_and_read unavailable: No search API key is set. Use secure_env_collect to set TAVILY_API_KEY, BRAVE_API_KEY, or OLLAMA_API_KEY." }],
+          content: [{ type: "text", text: "search_and_read unavailable: No search provider is configured. Use secure_env_collect to set TAVILY_API_KEY, BRAVE_API_KEY, OLLAMA_API_KEY, or SEARXNG_BASE_URL." }],
           isError: true,
           details: { errorKind: "auth_error", error: "No search API key set" } satisfies Partial<LLMContextDetails>,
         };
@@ -397,6 +473,14 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
           result = tavilyResult.cached;
           latencyMs = tavilyResult.latencyMs;
           rateLimit = tavilyResult.rateLimit;
+        } else if (provider === "searxng") {
+          const searxngResult = await executeSearxngLLMContext(
+            { query: params.query, maxTokens, maxUrls, threshold, count },
+            signal,
+          );
+          result = searxngResult.cached;
+          latencyMs = searxngResult.latencyMs;
+          rateLimit = searxngResult.rateLimit;
         } else if (provider === "ollama") {
           const ollamaResult = await executeOllamaLLMContext(
             { query: params.query, maxTokens, count, threshold },

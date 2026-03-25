@@ -2,7 +2,7 @@
  * Contract tests for /search-provider slash command.
  *
  * Covers:
- * - Direct arg application (tavily, brave, auto)
+ * - Direct arg application (tavily, brave, searxng, auto)
  * - Interactive select UI when no arg given
  * - Cancel (Esc) produces no side effects
  * - Invalid arg falls back to interactive select
@@ -20,8 +20,8 @@ import { tmpdir } from 'node:os'
 
 function withEnv(
   vars: Record<string, string | undefined>,
-  fn: () => void,
-): void {
+  fn: () => void | Promise<void>,
+): void | Promise<void> {
   const originals: Record<string, string | undefined> = {}
   for (const key of Object.keys(vars)) {
     originals[key] = process.env[key]
@@ -31,9 +31,7 @@ function withEnv(
       process.env[key] = vars[key]
     }
   }
-  try {
-    fn()
-  } finally {
+  const restore = () => {
     for (const key of Object.keys(originals)) {
       if (originals[key] === undefined) {
         delete process.env[key]
@@ -41,6 +39,17 @@ function withEnv(
         process.env[key] = originals[key]
       }
     }
+  }
+
+  try {
+    const result = fn()
+    if (result && typeof (result as Promise<void>).then === 'function') {
+      return (result as Promise<void>).finally(restore)
+    }
+    restore()
+  } catch (error) {
+    restore()
+    throw error
   }
 }
 
@@ -173,6 +182,29 @@ test('direct arg "brave" sets preference and notifies', async () => {
 // 3. Direct arg — auto
 // ═══════════════════════════════════════════════════════════════════════════
 
+test('direct arg "searxng" sets preference and notifies', async () => {
+  const cmd = await loadCommand()
+  const { authPath, cleanup } = makeTmpAuth()
+
+  try {
+    await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
+      const ctx = makeMockCtx()
+      await cmd.handler('searxng', ctx)
+
+      assert.equal(ctx.ui.selectCalls.length, 0)
+      assert.equal(ctx.ui.notifyCalls.length, 1)
+      assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to searxng/)
+      assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: searxng/)
+    })
+  } finally {
+    cleanup()
+  }
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 4. Direct arg — auto
+// ═══════════════════════════════════════════════════════════════════════════
+
 test('direct arg "auto" sets preference and notifies', async () => {
   const cmd = await loadCommand()
   const { authPath, cleanup } = makeTmpAuth()
@@ -194,25 +226,26 @@ test('direct arg "auto" sets preference and notifies', async () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 4. No arg — shows select UI, user picks one
+// 5. No arg — shows select UI, user picks one
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('no arg shows select UI with 3 options, user picks brave', async () => {
+test('no arg shows select UI with 4 providers plus auto, user picks brave', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, async () => {
+  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
     const ctx = makeMockCtx('brave (key: ✓)')
     await cmd.handler('', ctx)
 
     // Select UI shown
     assert.equal(ctx.ui.selectCalls.length, 1, 'should show select UI')
-    assert.equal(ctx.ui.selectCalls[0].options.length, 4)
+    assert.equal(ctx.ui.selectCalls[0].options.length, 5)
 
     // Options show key status
     assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(key: ✓\)/)
     assert.match(ctx.ui.selectCalls[0].options[1], /brave \(key: ✓\)/)
     assert.match(ctx.ui.selectCalls[0].options[2], /ollama \(key:/)
-    assert.equal(ctx.ui.selectCalls[0].options[3], 'auto')
+    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(url: ✓\)/)
+    assert.equal(ctx.ui.selectCalls[0].options[4], 'auto')
 
     // Title shows current preference
     assert.match(ctx.ui.selectCalls[0].title, /current:/)
@@ -224,7 +257,7 @@ test('no arg shows select UI with 3 options, user picks brave', async () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 5. Cancel (select returns undefined) — no side effects
+// 6. Cancel (select returns undefined) — no side effects
 // ═══════════════════════════════════════════════════════════════════════════
 
 test('cancel (select returns undefined) produces no side effects', async () => {
@@ -253,7 +286,7 @@ test('cancel (select returns undefined) produces no side effects', async () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 6. Invalid arg — falls back to interactive select
+// 7. Invalid arg — falls back to interactive select
 // ═══════════════════════════════════════════════════════════════════════════
 
 test('invalid arg "google" falls back to interactive select', async () => {
@@ -271,19 +304,19 @@ test('invalid arg "google" falls back to interactive select', async () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 7. Tab completion — all 3 options when prefix is empty
+// 8. Tab completion — all options when prefix is empty
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('tab completion returns all 4 options when prefix is empty', async () => {
+test('tab completion returns all 5 options when prefix is empty', async () => {
   const cmd = await loadCommand()
 
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, () => {
+  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
     const items = cmd.getArgumentCompletions!('')
     assert.ok(items, 'completions should not be null')
-    assert.equal(items!.length, 4)
+    assert.equal(items!.length, 5)
 
     const values = items!.map((i: any) => i.value)
-    assert.deepEqual(values, ['tavily', 'brave', 'ollama', 'auto'])
+    assert.deepEqual(values, ['tavily', 'brave', 'ollama', 'searxng', 'auto'])
 
     // Each item has label and description
     assert.ok(items!.every((i: any) => i.label), 'every item should have a label')
@@ -292,7 +325,7 @@ test('tab completion returns all 4 options when prefix is empty', async () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 8. Tab completion — filters by prefix
+// 9. Tab completion — filters by prefix
 // ═══════════════════════════════════════════════════════════════════════════
 
 test('tab completion filters by prefix: "t" returns only tavily', async () => {
@@ -306,8 +339,19 @@ test('tab completion filters by prefix: "t" returns only tavily', async () => {
   })
 })
 
+test('tab completion filters by prefix: "se" returns only searxng', async () => {
+  const cmd = await loadCommand()
+
+  withEnv({ SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+    const items = cmd.getArgumentCompletions!('se')
+    assert.ok(items)
+    assert.equal(items!.length, 1)
+    assert.equal(items![0].value, 'searxng')
+  })
+})
+
 // ═══════════════════════════════════════════════════════════════════════════
-// 9. Notify message includes effective provider from resolveSearchProvider()
+// 10. Notify message includes effective provider from resolveSearchProvider()
 // ═══════════════════════════════════════════════════════════════════════════
 
 test('notify message shows effective provider (fallback case)', async () => {
@@ -326,13 +370,13 @@ test('notify message shows effective provider (fallback case)', async () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 10. Notify message shows "none" when no keys available
+// 11. Notify message shows "none" when no keys available
 // ═══════════════════════════════════════════════════════════════════════════
 
 test('notify message shows "none" when no API keys available', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined }, async () => {
+  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
     const ctx = makeMockCtx()
     await cmd.handler('auto', ctx)
 
@@ -342,24 +386,25 @@ test('notify message shows "none" when no API keys available', async () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 11. Select options show key unavailability (✗)
+// 12. Select options show provider unavailability
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('select options show key unavailability with ✗', async () => {
+test('select options show provider unavailability with ✗', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined }, async () => {
+  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
     const ctx = makeMockCtx('auto')
     await cmd.handler('', ctx)
 
     assert.equal(ctx.ui.selectCalls.length, 1)
     assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(key: ✗\)/)
     assert.match(ctx.ui.selectCalls[0].options[1], /brave \(key: ✗\)/)
+    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(url: ✗\)/)
   })
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 12. Command registered with correct name
+// 13. Command registered with correct name
 // ═══════════════════════════════════════════════════════════════════════════
 
 test('command is registered as "search-provider"', async () => {

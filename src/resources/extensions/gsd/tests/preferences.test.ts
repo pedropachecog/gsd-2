@@ -140,6 +140,16 @@ test("valid values pass through correctly", () => {
   assert.equal(p3.auto_supervisor?.model, "claude-opus-4-6");
 });
 
+test("search_provider accepts searxng and rejects unknown values", () => {
+  const valid = validatePreferences({ search_provider: "searxng" });
+  assert.equal(valid.errors.length, 0);
+  assert.equal(valid.preferences.search_provider, "searxng");
+
+  const invalid = validatePreferences({ search_provider: "duckduckgo" as any });
+  assert.ok(invalid.errors.some((error) => error.includes("search_provider")));
+  assert.ok(invalid.errors.some((error) => error.includes("searxng")));
+});
+
 test("mixed valid/invalid/unknown keys handled correctly", () => {
   const { preferences, errors, warnings } = validatePreferences({
     uat_dispatch: true, totally_made_up: "value", budget_ceiling: "garbage",

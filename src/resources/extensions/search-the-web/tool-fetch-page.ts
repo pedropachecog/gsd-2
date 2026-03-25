@@ -262,7 +262,7 @@ function smartTruncate(
 // Single page fetch (shared between single and multi modes)
 // =============================================================================
 
-interface FetchPageResult {
+export interface FetchPageResult {
   content: string;
   title?: string;
   source: "jina" | "direct";
@@ -271,7 +271,7 @@ interface FetchPageResult {
   originalChars: number;
 }
 
-async function fetchOnePage(
+export async function fetchOnePage(
   url: string,
   options: { signal?: AbortSignal; selector?: string }
 ): Promise<FetchPageResult> {

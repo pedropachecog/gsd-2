@@ -1,11 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import {
   registerNativeSearchHooks,
   stripThinkingFromHistory,
   BRAVE_TOOL_NAMES,
   CUSTOM_SEARCH_TOOL_NAMES,
   MAX_NATIVE_SEARCHES_PER_SESSION,
+  preferBraveSearch,
   type NativeSearchPI,
 } from "../resources/extensions/search-the-web/native-search.ts";
 
@@ -66,6 +70,16 @@ function createMockPI() {
   };
 
   return pi;
+}
+
+function withCwd(nextCwd: string, fn: () => void): void {
+  const saved = process.cwd();
+  process.chdir(nextCwd);
+  try {
+    fn();
+  } finally {
+    process.chdir(saved);
+  }
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
@@ -228,6 +242,23 @@ test("before_provider_request DOES inject when event.model indicates Anthropic p
     tools.some((t: any) => t.type === "web_search_20250305"),
     "Should inject web_search when event.model confirms Anthropic"
   );
+});
+
+test("preferBraveSearch returns true when preferences search_provider is searxng", () => {
+  const repo = mkdtempSync(join(tmpdir(), "gsd-native-search-searxng-"));
+  mkdirSync(join(repo, ".gsd"), { recursive: true });
+  writeFileSync(
+    join(repo, ".gsd", "preferences.md"),
+    ["---", "search_provider: searxng", "---", ""].join("\n"),
+  );
+
+  try {
+    withCwd(repo, () => {
+      assert.equal(preferBraveSearch(), true, "explicit searxng preference should keep custom search tools active");
+    });
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 test("before_provider_request does not double-inject", async () => {

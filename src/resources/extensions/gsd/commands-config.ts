@@ -17,6 +17,7 @@ import { join, dirname } from "node:path";
 export const TOOL_KEYS = [
   { id: "tavily",   env: "TAVILY_API_KEY",   label: "Tavily Search",     hint: "tavily.com/app/api-keys" },
   { id: "brave",    env: "BRAVE_API_KEY",     label: "Brave Search",      hint: "brave.com/search/api" },
+  { id: "searxng",  env: "SEARXNG_BASE_URL",  label: "SearXNG",           hint: "base URL, e.g. http://localhost:8086", inputLabel: "Base URL" },
   { id: "context7", env: "CONTEXT7_API_KEY",  label: "Context7 Docs",     hint: "context7.com/dashboard" },
   { id: "jina",     env: "JINA_API_KEY",      label: "Jina Page Extract", hint: "jina.ai/api" },
   { id: "groq",     env: "GROQ_API_KEY",      label: "Groq Voice",        hint: "console.groq.com" },
@@ -77,8 +78,8 @@ export async function handleConfig(ctx: ExtensionCommandContext): Promise<void> 
 
     const tool = TOOL_KEYS[toolIdx];
     const input = await ctx.ui.input(
-      `API key for ${tool.label} (${tool.hint}):`,
-      "paste your key here",
+      `${tool.inputLabel ?? "API key"} for ${tool.label} (${tool.hint}):`,
+      tool.inputLabel === "Base URL" ? "paste the URL here" : "paste your key here",
     );
 
     if (input !== null && input !== undefined) {
