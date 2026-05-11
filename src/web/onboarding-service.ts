@@ -204,6 +204,7 @@ const OPTIONAL_SECTION_CATALOG: OptionalSectionCatalogEntry[] = [
     providers: [
       { id: "brave", label: "Brave Search", envVar: "BRAVE_API_KEY" },
       { id: "tavily", label: "Tavily", envVar: "TAVILY_API_KEY" },
+      { id: "searxng", label: "SearXNG", envVar: "SEARXNG_BASE_URL" },
     ],
   },
   {

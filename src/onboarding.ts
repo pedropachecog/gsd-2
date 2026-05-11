@@ -764,7 +764,8 @@ export async function runWebSearchStep(
   // Check if web search is already configured
   const hasBrave = !!process.env.BRAVE_API_KEY || authStorage.has('brave')
   const hasTavily = !!process.env.TAVILY_API_KEY || authStorage.has('tavily')
-  const existingSearch = hasBrave ? 'Brave Search' : hasTavily ? 'Tavily' : null
+  const hasSearxng = !!process.env.SEARXNG_BASE_URL || authStorage.has('searxng')
+  const existingSearch = hasBrave ? 'Brave Search' : hasTavily ? 'Tavily' : hasSearxng ? 'SearXNG' : null
 
   // Build options based on what's available
   type SearchOption = { value: string; label: string; hint?: string }
@@ -785,6 +786,7 @@ export async function runWebSearchStep(
   options.push(
     { value: 'brave', label: 'Brave Search', hint: 'requires API key — brave.com/search/api' },
     { value: 'tavily', label: 'Tavily', hint: 'requires API key — tavily.com' },
+    { value: 'searxng', label: 'SearXNG', hint: 'self-hosted search instance — e.g. http://localhost:8086' },
     { value: 'skip', label: 'Skip for now', hint: 'use /search-provider inside GSD later' },
   )
 
@@ -825,6 +827,28 @@ export async function runWebSearchStep(
     process.env.TAVILY_API_KEY = trimmed
     p.log.success(`Web search: ${pc.green('Tavily')} configured`)
     return 'Tavily'
+  }
+
+  if (choice === 'searxng') {
+    const baseUrl = await p.text({
+      message: `Paste your SearXNG base URL ${pc.dim('(e.g. http://localhost:8086)')}:`,
+      placeholder: 'http://localhost:8086',
+      validate: (val) => {
+        const trimmed = val?.trim()
+        if (!trimmed) return 'Base URL is required'
+        try {
+          new URL(trimmed)
+        } catch {
+          return 'Must be a valid URL'
+        }
+      },
+    })
+    if (p.isCancel(baseUrl) || !(baseUrl as string)?.trim()) return null
+    const trimmed = (baseUrl as string).trim()
+    authStorage.set('searxng', { type: 'api_key', key: trimmed })
+    process.env.SEARXNG_BASE_URL = trimmed
+    p.log.success(`Web search: ${pc.green('SearXNG')} configured`)
+    return 'SearXNG'
   }
 
   return null

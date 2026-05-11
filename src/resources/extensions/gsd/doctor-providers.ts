@@ -8,7 +8,7 @@
  * Covers:
  *   - LLM providers required by the effective model preferences (per phase)
  *   - Remote questions channel if configured (Slack/Discord/Telegram token)
- *   - Optional search/tool integrations (Brave, Tavily, Jina, Context7)
+ *   - Optional search/tool integrations (Brave, Tavily, SearXNG, Jina, Context7)
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -411,14 +411,14 @@ function checkRemoteQuestionsProvider(): ProviderCheckResult | null {
 }
 
 function checkOptionalProviders(): ProviderCheckResult[] {
-  const optional = ["brave", "tavily", "jina", "context7"] as const;
+  const optional = ["brave", "tavily", "searxng", "jina", "context7"] as const;
   const results: ProviderCheckResult[] = [];
 
   // Determine which search providers are configured so we can suppress
   // "not configured" noise for alternative search providers when at least
   // one is already active (e.g. don't warn about missing BRAVE_API_KEY
   // when Tavily is configured).
-  const searchProviderIds = ["brave", "tavily"] as const;
+  const searchProviderIds = ["brave", "tavily", "searxng"] as const;
   const hasAnySearchProvider = searchProviderIds.some(id => resolveKey(id).found);
 
   for (const providerId of optional) {

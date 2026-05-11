@@ -250,6 +250,16 @@ test("min_request_interval_ms floors decimals and rejects timer overflow values"
   assert.equal(tooHigh.preferences.min_request_interval_ms, undefined);
 });
 
+test("search_provider accepts searxng and rejects unknown values", () => {
+  const valid = validatePreferences({ search_provider: "searxng" });
+  assert.equal(valid.errors.length, 0);
+  assert.equal(valid.preferences.search_provider, "searxng");
+
+  const invalid = validatePreferences({ search_provider: "duckduckgo" as any });
+  assert.ok(invalid.errors.some((error) => error.includes("search_provider")));
+  assert.ok(invalid.errors.some((error) => error.includes("searxng")));
+});
+
 test("mixed valid/invalid/unknown keys handled correctly", () => {
   const { preferences, errors, warnings } = validatePreferences({
     uat_dispatch: true, totally_made_up: "value", budget_ceiling: "garbage",

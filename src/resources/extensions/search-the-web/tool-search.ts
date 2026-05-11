@@ -20,8 +20,22 @@ import { LRUTTLCache } from "./cache.js";
 import { fetchWithRetryTimed, fetchWithRetry, classifyError, type RateLimitInfo } from "./http.js";
 import { normalizeQuery, toDedupeKey, detectFreshness } from "./url-utils.js";
 import { formatSearchResults, type SearchResultFormatted, type FormatSearchOptions } from "./format.js";
-import { getTavilyApiKey, getOllamaApiKey, getBraveApiKey, braveHeaders, resolveSearchProvider } from "./provider.js";
+import {
+  getTavilyApiKey,
+  getOllamaApiKey,
+  getBraveApiKey,
+  getSearxngBaseUrl,
+  braveHeaders,
+  resolveSearchProvider,
+} from "./provider.js";
 import { normalizeTavilyResult, mapFreshnessToTavily, type TavilySearchResponse } from "./tavily.js";
+import {
+  buildSearxngSearchUrl,
+  getSearxngSummary,
+  mapFreshnessToSearxng,
+  normalizeSearxngResult,
+  type SearxngSearchResponse,
+} from "./searxng.js";
 
 // =============================================================================
 // Types
@@ -93,7 +107,7 @@ interface SearchDetails {
   errorKind?: string;
   error?: string;
   retryAfterMs?: number;
-  provider?: 'tavily' | 'brave' | 'ollama';
+  provider?: 'tavily' | 'brave' | 'ollama' | 'searxng';
 }
 
 // =============================================================================
@@ -251,6 +265,41 @@ async function executeTavilySearch(
   };
 }
 
+/**
+ * Execute a search against a SearXNG instance.
+ * Returns a CachedSearchResult with normalized, deduplicated results.
+ */
+async function executeSearxngSearch(
+  params: { query: string; freshness: string | null; wantSummary: boolean },
+  signal?: AbortSignal,
+): Promise<{ results: CachedSearchResult; latencyMs: number; rateLimit?: RateLimitInfo }> {
+  const url = buildSearxngSearchUrl(getSearxngBaseUrl(), {
+    query: params.query,
+    timeRange: mapFreshnessToSearxng(params.freshness),
+  });
+
+  const timed = await fetchWithRetryTimed(url.toString(), {
+    method: "GET",
+    headers: { "Accept": "application/json" },
+    signal,
+  }, 2);
+
+  const data: SearxngSearchResponse = await timed.response.json();
+  const normalized = (data.results || []).map(normalizeSearxngResult);
+  const deduplicated = deduplicateResults(normalized);
+
+  return {
+    results: {
+      results: deduplicated,
+      summaryText: params.wantSummary ? getSearxngSummary(data) : undefined,
+      queryCorrected: false,
+      moreResultsAvailable: false,
+    },
+    latencyMs: timed.latencyMs,
+    rateLimit: timed.rateLimit,
+  };
+}
+
 // =============================================================================
 // Ollama API execution
 // =============================================================================
@@ -311,7 +360,7 @@ export function registerSearchTool(pi: ExtensionAPI) {
     name: "search-the-web",
     label: "Web Search",
     description:
-      "Search the web using Brave Search API. Returns top results with titles, URLs, descriptions, " +
+      "Search the web using the configured search provider. Returns top results with titles, URLs, descriptions, " +
       "extra contextual snippets, result ages, and optional AI summary. " +
       "Supports freshness filtering, domain filtering, and auto-detects recency-sensitive queries.",
     promptSnippet: "Search the web for information",
@@ -357,7 +406,7 @@ export function registerSearchTool(pi: ExtensionAPI) {
       const provider = resolveSearchProvider();
       if (!provider) {
         return {
-          content: [{ type: "text", text: "Web search unavailable: No search API key is set. Use secure_env_collect to set TAVILY_API_KEY, BRAVE_API_KEY, or OLLAMA_API_KEY." }],
+          content: [{ type: "text", text: "Web search unavailable: No search provider is configured. Use secure_env_collect to set TAVILY_API_KEY, BRAVE_API_KEY, OLLAMA_API_KEY, or SEARXNG_BASE_URL." }],
           isError: true,
           details: { errorKind: "auth_error", error: "No search API key set" } satisfies Partial<SearchDetails>,
         };
@@ -394,7 +443,7 @@ export function registerSearchTool(pi: ExtensionAPI) {
       // Handle domain filter (provider-specific)
       // ------------------------------------------------------------------
       let effectiveQuery = params.query;
-      if (provider === "brave" && params.domain) {
+      if ((provider === "brave" || provider === "searxng") && params.domain) {
         if (!effectiveQuery.toLowerCase().includes("site:")) {
           effectiveQuery = `site:${params.domain} ${effectiveQuery}`;
         }
@@ -498,6 +547,14 @@ export function registerSearchTool(pi: ExtensionAPI) {
           searchResult = tavilyResult.results;
           latencyMs = tavilyResult.latencyMs;
           rateLimit = tavilyResult.rateLimit;
+        } else if (provider === "searxng") {
+          const searxngResult = await executeSearxngSearch(
+            { query: effectiveQuery, freshness, wantSummary },
+            signal,
+          );
+          searchResult = searxngResult.results;
+          latencyMs = searxngResult.latencyMs;
+          rateLimit = searxngResult.rateLimit;
         } else if (provider === "ollama") {
           const ollamaResult = await executeOllamaSearch(
             { query: params.query, count: 10 },

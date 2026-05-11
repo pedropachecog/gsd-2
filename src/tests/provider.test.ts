@@ -17,8 +17,8 @@ import { tmpdir } from 'node:os'
 
 function withEnv(
   vars: Record<string, string | undefined>,
-  fn: () => void,
-): void {
+  fn: () => void | Promise<void>,
+): void | Promise<void> {
   const originals: Record<string, string | undefined> = {}
   for (const key of Object.keys(vars)) {
     originals[key] = process.env[key]
@@ -28,9 +28,7 @@ function withEnv(
       process.env[key] = vars[key]
     }
   }
-  try {
-    fn()
-  } finally {
+  const restore = () => {
     for (const key of Object.keys(originals)) {
       if (originals[key] === undefined) {
         delete process.env[key]
@@ -38,6 +36,17 @@ function withEnv(
         process.env[key] = originals[key]
       }
     }
+  }
+
+  try {
+    const result = fn()
+    if (result && typeof (result as Promise<void>).then === 'function') {
+      return (result as Promise<void>).finally(restore)
+    }
+    restore()
+  } catch (error) {
+    restore()
+    throw error
   }
 }
 
@@ -76,6 +85,16 @@ test('resolveSearchProvider returns brave when only BRAVE_API_KEY is set', async
   })
 })
 
+test('resolveSearchProvider returns searxng when only SEARXNG_BASE_URL is set', async () => {
+  const { resolveSearchProvider } = await import(
+    '../resources/extensions/search-the-web/provider.ts'
+  )
+  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+    const result = resolveSearchProvider('auto')
+    assert.equal(result, 'searxng')
+  })
+})
+
 test('resolveSearchProvider returns tavily when both keys set and preference is auto', async () => {
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
@@ -106,11 +125,21 @@ test('resolveSearchProvider returns brave when both keys set and preference is b
   })
 })
 
+test('resolveSearchProvider returns searxng when preference is searxng and base URL exists', async () => {
+  const { resolveSearchProvider } = await import(
+    '../resources/extensions/search-the-web/provider.ts'
+  )
+  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+    const result = resolveSearchProvider('searxng')
+    assert.equal(result, 'searxng')
+  })
+})
+
 test('resolveSearchProvider returns null when neither key is set', async () => {
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined }, () => {
+  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
     const result = resolveSearchProvider('auto')
     assert.equal(result, null)
   })
@@ -139,6 +168,12 @@ test('resolveSearchProvider falls back to other provider when preferred key miss
   withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, () => {
     const result = resolveSearchProvider('brave')
     assert.equal(result, 'tavily', 'falls back to tavily when brave preferred but key missing')
+  })
+
+  // Prefer searxng but only tavily key exists → falls back to tavily
+  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
+    const result = resolveSearchProvider('searxng')
+    assert.equal(result, 'tavily', 'falls back to tavily when searxng preferred but base URL missing')
   })
 })
 
@@ -231,11 +266,23 @@ test('getBraveApiKey reads from process.env.BRAVE_API_KEY', async () => {
   })
 })
 
+test('getSearxngBaseUrl reads from process.env.SEARXNG_BASE_URL', async () => {
+  const { getSearxngBaseUrl } = await import(
+    '../resources/extensions/search-the-web/provider.ts'
+  )
+  withEnv({ SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+    assert.equal(getSearxngBaseUrl(), 'http://localhost:8086')
+  })
+  withEnv({ SEARXNG_BASE_URL: undefined }, () => {
+    assert.equal(getSearxngBaseUrl(), '')
+  })
+})
+
 // ═══════════════════════════════════════════════════════════════════════════
 // 4. Boundary contract — S01→S02 public API surface
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('provider.ts exports exactly the 7 expected functions', async () => {
+test('provider.ts exports exactly the 8 expected functions', async () => {
   const provider = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
@@ -244,6 +291,7 @@ test('provider.ts exports exactly the 7 expected functions', async () => {
     'resolveSearchProvider',
     'getTavilyApiKey',
     'getBraveApiKey',
+    'getSearxngBaseUrl',
     'braveHeaders',
     'getOllamaApiKey',
     'getSearchProviderPreference',
@@ -262,6 +310,6 @@ test('provider.ts exports exactly the 7 expected functions', async () => {
   assert.deepEqual(
     actualFunctions.sort(),
     [...expectedExports].sort(),
-    'provider.ts should export exactly the 7 expected functions (no extra function exports)',
+    'provider.ts should export exactly the 8 expected functions (no extra function exports)',
   )
 })
