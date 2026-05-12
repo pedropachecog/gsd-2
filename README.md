@@ -284,6 +284,33 @@ Step mode is the on-ramp. Auto mode is the highway.
 npm install -g gsd-pi
 ```
 
+To install this fork from a local checkout instead:
+
+```bash
+cd /path/to/gsd-2
+
+# Requires Node.js 22 or newer.
+node -v
+
+npm install
+npm run build
+npm link
+```
+
+After linking, `gsd` and `gsd-cli` resolve to this checkout's built CLI. For development without replacing your global `gsd`, run:
+
+```bash
+npm run gsd
+```
+
+For web mode from the fork:
+
+```bash
+npm run gsd:web
+```
+
+`npm run pi:install-global` only copies bundled GSD resources into `~/.pi`; it is not the main CLI install path.
+
 ### Log in to a provider
 
 First, choose your LLM provider:

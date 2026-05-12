@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Jeremy McSpadden <jeremy@fluxlabs.net>
 import { fileURLToPath } from 'url'
 import { dirname, resolve, join, relative, delimiter } from 'path'
-import { existsSync, readFileSync, mkdirSync, symlinkSync, cpSync } from 'fs'
+import { existsSync, readFileSync, mkdirSync, symlinkSync, cpSync, lstatSync, readlinkSync, unlinkSync, rmSync } from 'fs'
 
 // Fast-path: handle --version/-v and --help/-h before importing any heavy
 // dependencies. This avoids loading the entire pi-coding-agent barrel import
@@ -138,7 +138,23 @@ try {
   for (const pkg of wsPackages) {
     const target = join(gsdScopeDir, pkg)
     const source = join(packagesDir, pkg)
-    if (!existsSync(source) || existsSync(target)) continue
+    if (!existsSync(source)) continue
+    try {
+      const stat = lstatSync(target)
+      if (stat.isSymbolicLink()) {
+        const linkTarget = readlinkSync(target)
+        if (resolve(join(gsdScopeDir, linkTarget)) === source || linkTarget === source) {
+          continue
+        }
+        unlinkSync(target)
+      } else if (existsSync(join(target, 'package.json'))) {
+        continue
+      } else {
+        rmSync(target, { recursive: true, force: true })
+      }
+    } catch (err) {
+      if ((err as { code?: string })?.code !== 'ENOENT') continue
+    }
     try {
       symlinkSync(source, target, 'junction')
     } catch {

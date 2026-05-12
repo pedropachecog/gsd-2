@@ -9,19 +9,27 @@ import { AuthStorage } from "@gsd/pi-coding-agent";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 
+type ToolKeyConfig = {
+  readonly id: string;
+  readonly env: string;
+  readonly label: string;
+  readonly hint: string;
+  readonly inputLabel?: string;
+};
+
 /**
  * Tool API key configurations.
  * This is the source of truth for tool credentials - used by both the config wizard
  * and session startup to load keys from auth.json into environment variables.
  */
-export const TOOL_KEYS = [
+export const TOOL_KEYS: readonly ToolKeyConfig[] = [
   { id: "tavily",   env: "TAVILY_API_KEY",   label: "Tavily Search",     hint: "tavily.com/app/api-keys" },
   { id: "brave",    env: "BRAVE_API_KEY",     label: "Brave Search",      hint: "brave.com/search/api" },
   { id: "searxng",  env: "SEARXNG_BASE_URL",  label: "SearXNG",           hint: "base URL, e.g. http://localhost:8086", inputLabel: "Base URL" },
   { id: "context7", env: "CONTEXT7_API_KEY",  label: "Context7 Docs",     hint: "context7.com/dashboard" },
   { id: "jina",     env: "JINA_API_KEY",      label: "Jina Page Extract", hint: "jina.ai/api" },
   { id: "groq",     env: "GROQ_API_KEY",      label: "Groq Voice",        hint: "console.groq.com" },
-] as const;
+];
 
 /**
  * Load tool API keys from auth.json into environment variables.

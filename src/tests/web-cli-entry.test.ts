@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -102,4 +102,12 @@ test("resolveGsdCliEntry appends rpc arguments for bridge sessions", () => {
   } finally {
     rmSync(packageRoot, { recursive: true, force: true });
   }
+});
+
+test("dev-cli launcher passes the resolve-ts hook as a file URL", () => {
+  const source = readFileSync(join(process.cwd(), "scripts", "dev-cli.js"), "utf-8");
+
+  assert.match(source, /pathToFileURL/);
+  assert.match(source, /const resolveTsUrl = pathToFileURL\(resolveTsPath\)\.href/);
+  assert.match(source, /\['--import', resolveTsUrl, '--experimental-strip-types', srcLoaderPath/);
 });

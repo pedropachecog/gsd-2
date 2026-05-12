@@ -15,7 +15,7 @@
  * (even NTFS junctions) can fail with EPERM. In that case we fall back to
  * cpSync (directory copy) which works universally.
  */
-const { existsSync, mkdirSync, symlinkSync, cpSync, lstatSync, readlinkSync, unlinkSync } = require('fs')
+const { existsSync, mkdirSync, symlinkSync, cpSync, lstatSync, readlinkSync, unlinkSync, rmSync } = require('fs')
 const { resolve, join } = require('path')
 
 const root = resolve(__dirname, '..')
@@ -44,22 +44,21 @@ for (const [dir, name] of Object.entries(packageMap)) {
 
   if (!existsSync(source)) continue
 
-  // Skip if already correctly linked or is a real directory (bundled)
-  if (existsSync(target)) {
-    try {
-      const stat = lstatSync(target)
-      if (stat.isSymbolicLink()) {
-        const linkTarget = readlinkSync(target)
-        if (resolve(join(nodeModulesGsd, linkTarget)) === source || linkTarget === source) {
-          continue // Already correct
-        }
-        unlinkSync(target) // Wrong target, relink
-      } else {
-        continue // Real directory (e.g., copied or from bundleDependencies), don't touch
+  try {
+    const stat = lstatSync(target)
+    if (stat.isSymbolicLink()) {
+      const linkTarget = readlinkSync(target)
+      if (resolve(join(nodeModulesGsd, linkTarget)) === source || linkTarget === source) {
+        continue // Already correct
       }
-    } catch {
-      continue
+      unlinkSync(target) // Wrong or stale target, relink
+    } else if (existsSync(join(target, 'package.json'))) {
+      continue // Real directory copy is already usable
+    } else {
+      rmSync(target, { recursive: true, force: true }) // Partial/corrupt copy
     }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') continue
   }
 
   let symlinkOk = false
