@@ -46,6 +46,14 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 
 **Goal:** Redefine GSD2 as a local-first fork and plan the first implementation waves for self-hosted search, documentation, page extraction, and onboarding.
 
+## Authoritative Fork Docs
+
+Dedicated fork documentation is authoritative for policy, dependency classification, merge discipline, and the invalid generated-roadmap archive:
+- [Local-first fork policy](../docs/fork/LOCAL_FIRST_POLICY.md)
+- [Cloud dependency inventory](../docs/fork/CLOUD_DEPENDENCY_INVENTORY.md)
+- [Upstream merge strategy](../docs/fork/UPSTREAM_MERGE_STRATEGY.md)
+- [Invalid generated-roadmap archive](../docs/fork/archive/invalid-generated-roadmap-2026-05-12/README.md)
+
 **Target features:**
 - Local-first provider policy and fork-delta tracking.
 - SearXNG-first search behavior and local `search_and_read` path.

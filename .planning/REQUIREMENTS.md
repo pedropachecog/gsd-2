@@ -79,6 +79,10 @@ Deferred until the first local-first wave is implemented and verified.
 | Large web UI redesign | Current need is local-first setup and status, not a visual rebuild. |
 | Removing hosted providers entirely | Hosted providers remain useful as explicit opt-in fallbacks. |
 
+## Phase 1 authoritative docs
+
+Phase 1 maps fork-direction requirements to dedicated docs instead of duplicating their full content: `FORK-01` is covered by the invalid generated-roadmap archive at [../docs/fork/archive/invalid-generated-roadmap-2026-05-12/README.md](../docs/fork/archive/invalid-generated-roadmap-2026-05-12/README.md), `FORK-02` and `FORK-03` are covered by the upstream merge strategy at [../docs/fork/UPSTREAM_MERGE_STRATEGY.md](../docs/fork/UPSTREAM_MERGE_STRATEGY.md), and `FORK-04` is covered by the cloud dependency inventory at [../docs/fork/CLOUD_DEPENDENCY_INVENTORY.md](../docs/fork/CLOUD_DEPENDENCY_INVENTORY.md).
+
 ## Traceability
 
 | Requirement | Phase | Status |
