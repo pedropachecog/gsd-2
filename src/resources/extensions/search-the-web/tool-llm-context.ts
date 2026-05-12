@@ -314,7 +314,7 @@ async function executeSearxngLLMContext(
     .slice(0, Math.min(params.maxUrls, params.count));
 
   const fetched = await Promise.all(
-    ranked.map(async (result) => {
+    ranked.map(async (result): Promise<TavilyResult | null> => {
       try {
         const page = await fetchOnePage(result.url, { signal });
         if (!page.content || page.content.length < 50) {
@@ -322,14 +322,15 @@ async function executeSearxngLLMContext(
         }
 
         const score = typeof result.score === "number" ? result.score : 1;
-        return {
+        const tavilyResult: TavilyResult = {
           title: result.title || page.title || "(untitled)",
           url: result.url,
           content: result.content || page.content,
           raw_content: page.content,
           score,
           published_date: getSearxngPublishedDate(result) ?? null,
-        } satisfies TavilyResult;
+        };
+        return tavilyResult;
       } catch {
         return null;
       }
