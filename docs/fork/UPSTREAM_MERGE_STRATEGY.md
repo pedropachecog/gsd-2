@@ -1,0 +1,98 @@
+# Upstream Merge Strategy
+
+**Status:** Active
+**Date:** 2026-05-12
+**Scope:** GSD2 v0.2 local-first fork baseline
+
+GSD2 should remain portable to upstream while preserving the local-first fork deltas that make this fork useful. This document defines the merge discipline for future upstream ports and implementation phases.
+
+Phase 1 is documentation and inventory only. It does not implement formal automated merge-gate enforcement; formal automated merge-gate enforcement is deferred until provider phases expose the real enforcement needs.
+
+## Strategy
+
+Keep local-first behavior as small, explicit, and test-backed patches:
+
+- Prefer root extension surfaces, provider adapters, settings, and user-facing setup text before editing vendored packages.
+- Keep hosted providers as explicit fallbacks unless a later plan intentionally removes a hosted path.
+- Update the central inventory in `docs/fork/CLOUD_DEPENDENCY_INVENTORY.md` whenever a hosted, paid, API-key, external-network, or local-first provider boundary changes.
+- Pair every runtime fork delta with focused tests that can be run after upstream merges.
+- Stage only phase-owned paths in dirty worktrees.
+
+The expected merge shape is additive. When upstream changes touch the same provider, tool, onboarding, or configuration surface, preserve the local-first adapter boundary first and then reapply the smallest compatible patch.
+
+## Local-First Change Checklist
+
+Every future phase that changes local-first runtime behavior must answer this checklist before the task is complete.
+
+| Check | Required Answer |
+|-------|-----------------|
+| Local-first delta | What behavior differs from upstream, and when does local or self-hosted configuration win? |
+| Upstream touchpoint | Which upstream files, tool contracts, settings, docs, or UI surfaces are likely to change during a merge? |
+| Isolation rationale | Why is the change additive, configured, or adapter-based instead of a broad rewrite? |
+| Vendored package impact | Does the change avoid `packages/pi-*`; if not, why can the root extension/config surface not own it? |
+| Tests | Which focused tests prove the fork delta still works after upstream changes? |
+| Inventory update | Which row in `docs/fork/CLOUD_DEPENDENCY_INVENTORY.md` or which phase note was updated? |
+| Dirty-worktree staging | Which exact paths are owned by the task, and how will unrelated dirty files be left unstaged? |
+
+## Fork-Delta Inventory
+
+This inventory names the local-first deltas that future phases must preserve. The table is intentionally operational: each row identifies likely upstream touchpoints, isolation rationale, expected tests, and owner phase.
+
+| Delta | Files | Upstream touchpoint | Isolation rationale | Required tests | Owner phase | Notes |
+|-------|-------|---------------------|---------------------|----------------|-------------|-------|
+| SearXNG-first search provider policy | `src/resources/extensions/search-the-web/provider.ts`, `src/resources/extensions/search-the-web/tool-search.ts`, `src/resources/extensions/search-the-web/searxng.ts` | Upstream search provider resolution, provider preference commands, and search request construction may change. | SearXNG is a self-hosted provider path and should be selected through configuration without removing explicit Tavily, Brave, or Ollama choices. | `src/tests/search-searxng.test.ts`, `src/tests/search-provider-command.test.ts`, provider-resolution tests added by Phase 2. | Phase 2 | Update the cloud inventory row for SearXNG and hosted search fallbacks whenever provider precedence changes. |
+| Local search-and-read composition | `src/resources/extensions/search-the-web/tool-llm-context.ts`, `src/resources/extensions/search-the-web/tool-search.ts`, page extraction helpers | Upstream may change `search_and_read` formatting, budgeting, caching, or hosted context APIs. | Compose search results, extraction, ranking, and budgeting behind the existing tool contract instead of making Brave LLM Context mandatory. | Focused `search_and_read` tests covering SearXNG-backed candidates, hosted fallback selection, formatting, and budget behavior. | Phase 3 | Keep Brave LLM Context available only as explicit hosted fallback unless a later plan removes it. |
+| Neuledge docs context backend | `src/resources/extensions/context7/*`, docs backend selection settings, key/setup surfaces | Upstream may assume Context7 as the only docs backend or change the `resolve_library` / `get_library_docs` tool surface. | Add a backend adapter so Neuledge can be preferred locally while Context7 remains optional hosted compatibility. | Backend-selection tests for `neuledge`, `context7`, and `auto`; tool-contract tests for existing docs commands. | Phase 4 | Preserve lazy invocation; docs lookup should not add CLI startup network work. |
+| Self-hosted page extraction | `src/resources/extensions/search-the-web/tool-fetch-page.ts`, shared extraction provider helpers, `search_and_read` integration | Upstream may change hosted Jina, Ollama Cloud fetch, direct extraction, or SSRF/private URL checks. | Put provider selection behind a small extraction adapter and keep private/internal URL blocking before provider dispatch. | Tests for self-hosted reader base URL, hosted Jina opt-in behavior, direct/local fallback, and private URL blocking. | Phase 5 | Update hosted Jina and Ollama Cloud rows in `docs/fork/CLOUD_DEPENDENCY_INVENTORY.md` when selection rules change. |
+| Local-first onboarding and provider UX | `src/wizard.ts`, `src/welcome-screen.ts`, `src/web/onboarding-service.ts`, `web/components/gsd/onboarding/*`, key-manager surfaces | Upstream may change setup catalogs, key manager labels, welcome/status text, and web onboarding flow. | Present local model and self-hosted base URL setup first through existing UI/service surfaces without redesigning the whole app. | CLI onboarding, key-manager, welcome/status, and web onboarding tests that distinguish base URLs from API keys. | Phase 6 | Hosted provider flows must continue to work when explicitly configured. |
+| Fork baseline documentation | `docs/fork/LOCAL_FIRST_POLICY.md`, `docs/fork/CLOUD_DEPENDENCY_INVENTORY.md`, `docs/fork/UPSTREAM_MERGE_STRATEGY.md`, `docs/fork/archive/invalid-generated-roadmap-2026-05-12/README.md`, targeted `.planning` links | Upstream does not own fork planning docs, but merges can obscure which docs are authoritative. | Keep fork policy, dependency inventory, merge strategy, and invalid-roadmap audit in dedicated docs while active `.planning` files contain links only. | Markdown acceptance checks, secret-pattern checks, and plan summary self-checks. | Phase 1 | Do not copy archived invalid roadmap content back into active `.planning` scan paths. |
+
+## Vendored Package Boundary
+
+Vendored `packages/pi-*` edits are allowed only when the behavior truly lives there and root extension/config surfaces cannot own it. Before touching vendored code, a plan must document:
+
+1. The root extension, adapter, or configuration surface that was considered first.
+2. Why that surface cannot safely own the behavior.
+3. The smallest vendored file set required.
+4. The focused tests that protect the fork delta after upstream updates.
+
+When vendored edits are unavoidable, keep the patch narrow and avoid cross-cutting rewrites. Public tool contracts and package exports should stay stable unless a dedicated migration plan says otherwise.
+
+## Dirty Worktree Discipline
+
+This repository may contain extensive unrelated local changes during fork work. Future phases must:
+
+- Read `git status --short` before staging.
+- Stage explicit phase-owned paths only.
+- Never run broad cleanup, blanket restore, or formatting over unrelated files.
+- Leave unrelated modified or untracked files untouched.
+- Document any commit hook blocker that is caused by unrelated dirty files.
+
+The checklist row `Dirty-worktree staging` is mandatory because upstream ports are only reviewable when local-first changes are not mixed with unrelated worktree noise.
+
+## Per-Phase Update Rule
+
+Every implementation phase that changes a local-first surface must update one of these records before completion:
+
+- The relevant row in `docs/fork/CLOUD_DEPENDENCY_INVENTORY.md` when provider behavior, env/config, privacy risk, cost risk, runtime risk, or hosted/local classification changes.
+- The relevant row in this document's `Fork-Delta Inventory` when files, upstream touchpoints, isolation rationale, or required tests change.
+- The phase summary when a planned local-first delta is deferred, narrowed, or intentionally left unchanged.
+
+Active `.planning` files should link to authoritative fork docs. They should not duplicate full inventory rows or archived invalid roadmap content.
+
+## Merge Verification Commands
+
+Use focused verification first, then broaden only when the touched surface justifies it:
+
+```bash
+git status --short
+rg -n "Service \\| Category \\| Env/config" .planning/ROADMAP.md .planning/STATE.md
+rg -n "SearXNG|Neuledge|Jina|search_and_read|Context7|Tavily|Brave|Ollama" docs/fork/CLOUD_DEPENDENCY_INVENTORY.md docs/fork/UPSTREAM_MERGE_STRATEGY.md
+npm test -- --test-name-pattern search
+```
+
+The first command protects dirty-worktree staging. The second command catches accidental full inventory duplication into active planning files. The third command checks that authoritative fork docs still describe the central local-first surfaces. The test command is a placeholder pattern for later implementation phases to replace with exact focused tests they add.
+
+## Deferred Automation
+
+Formal automated merge-gate enforcement is deferred. Phase 1 intentionally provides a checklist, inventory, and verification command pattern rather than a new gate. Revisit automation after Phases 2 through 6 have produced real provider-selection, docs-backend, page-extraction, and onboarding test evidence.
