@@ -1,96 +1,154 @@
-# Roadmap: GSD 2 Fork Maintenance
+# Roadmap: GSD2 Local-First Fork
 
 ## Overview
 
-This roadmap turns the current brownfield fork into a maintainable GSD project baseline. It starts by making planning context durable, then separates intended fork work from unrelated dirty-tree changes, preserves SearXNG provider behavior, and finishes with the verification path future upstream ports should reuse.
+The previous roadmap is invalid because it was created before the user clarified the desired fork direction. This roadmap restarts planning around a local-first GSD2 fork that reduces dependence on paid APIs and hosted services while preserving an upstream-mergeable patch shape.
+
+The implementation order starts with policy and inventory, then replaces the most central cloud assumptions: search, search-and-read, documentation context, page extraction, onboarding, and focused verification.
 
 ## Phases
 
 **Phase Numbering:**
-- Integer phases (1, 2, 3): Planned milestone work
-- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+- This roadmap resets phase meaning for the local-first fork.
+- Phase directories from the old plan should not be reused as evidence.
+- Each phase should be planned with `$gsd-plan-phase` before execution.
 
-Decimal phases appear between their surrounding integers in numeric order.
-
-- [ ] **Phase 1: Planning Foundation** - Commit durable planning context and agent guidance for this brownfield fork.
-- [ ] **Phase 2: Upstream Port Hygiene** - Make intended fork deltas explicit and keep upstream-port work isolated from unrelated local changes.
-- [ ] **Phase 3: SearXNG Provider Preservation** - Preserve and document the SearXNG provider behavior across search tools.
-- [ ] **Phase 4: Verification Readiness** - Lock in focused checks for future upstream ports.
+- [ ] **Phase 1: Local-First Fork Baseline** - Replace the invalid roadmap with explicit fork policy, cloud dependency inventory, and upstream-merge rules.
+- [ ] **Phase 2: SearXNG-First Search** - Make SearXNG the preferred self-hosted search path while preserving explicit hosted provider choices.
+- [ ] **Phase 3: Local Search-And-Read** - Replace Brave LLM Context dependence with SearXNG plus page extraction and local budgeting.
+- [ ] **Phase 4: Neuledge Documentation Context** - Add Neuledge Context as the preferred local docs backend while keeping Context7 optional.
+- [ ] **Phase 5: Self-Hosted Page Extraction** - Support self-hosted Jina Reader and direct local extraction before hosted Jina/Ollama Cloud fetch.
+- [ ] **Phase 6: Local-First Onboarding And Provider UX** - Rework setup, key manager, web onboarding, and status surfaces around local/self-hosted defaults.
+- [ ] **Phase 7: Local-First Verification And Merge Discipline** - Add focused tests and fork-delta documentation that make upstream merges repeatable.
 
 ## Phase Details
 
-### Phase 1: Planning Foundation
-**Goal**: Future GSD sessions can understand this brownfield fork without re-discovering the architecture or active scope.
-**Depends on**: Nothing (first phase)
-**Requirements**: [PLAN-01, PLAN-02, PLAN-03, PLAN-04]
+### Phase 1: Local-First Fork Baseline
+**Goal**: Maintainers have an explicit local-first policy and know which cloud dependencies will be replaced or retained as opt-in.
+**Depends on**: Nothing
+**Requirements**: [FORK-01, FORK-02, FORK-03, FORK-04]
 **UI hint**: no
-**Success Criteria** (what must be TRUE):
-  1. Project context explains the fork, current brownfield state, and active scope.
-  2. Workflow configuration exists and reflects tracked planning docs.
-  3. Roadmap and state artifacts map every v1 requirement to a phase.
-  4. Project instruction file exists for future agents.
+**Success Criteria**:
+  1. Previous generated phases are marked invalid.
+  2. Cloud/API-key dependency inventory exists.
+  3. Fork-delta preservation rules are documented.
+  4. Voice is explicitly excluded from this milestone.
 **Plans**: 2 plans
 
 Plans:
-- [ ] 01-01: Finalize planning docs and traceability.
-- [ ] 01-02: Generate and validate project guidance.
+- [ ] 01-01: Document local-first policy and paid/cloud dependency inventory.
+- [ ] 01-02: Document upstream merge strategy and fork-delta boundaries.
 
-### Phase 2: Upstream Port Hygiene
-**Goal**: Maintainers can port intended fork changes to current upstream without accidentally carrying unrelated local changes.
+### Phase 2: SearXNG-First Search
+**Goal**: Web search prefers the configured self-hosted provider without removing hosted provider compatibility.
 **Depends on**: Phase 1
-**Requirements**: [SYNC-01, SYNC-02, SYNC-03]
-**UI hint**: no
-**Success Criteria** (what must be TRUE):
-  1. Intended fork deltas are distinguished from unrelated dirty-tree changes.
-  2. Upstream-port workflow is documented from clean worktree creation through merge.
-  3. Verification commands for the upstream-port branch are recorded.
-**Plans**: 2 plans
-
-Plans:
-- [ ] 02-01: Document upstream-port workflow and local-delta boundaries.
-- [ ] 02-02: Capture verification commands and expected evidence.
-
-### Phase 3: SearXNG Provider Preservation
-**Goal**: SearXNG remains a supported local search provider through command selection, web search, and search-and-read flows.
-**Depends on**: Phase 2
 **Requirements**: [SRCH-01, SRCH-02, SRCH-03, SRCH-04]
 **UI hint**: no
-**Success Criteria** (what must be TRUE):
-  1. Provider selection exposes `searxng` and reports base URL availability.
-  2. Web search builds SearXNG JSON search URLs and maps supported freshness values.
-  3. Search-and-read can use SearXNG results as source candidates.
-  4. Result normalization handles common SearXNG response fields.
+**Success Criteria**:
+  1. `SEARXNG_BASE_URL` is treated as the preferred local search path in auto mode.
+  2. Explicit Tavily, Brave, or Ollama Cloud selection still works.
+  3. Search command/status text reflects local-first search.
+  4. SearXNG behavior remains covered by focused tests.
+**Plans**: 2 plans
+
+Plans:
+- [ ] 02-01: Update provider resolution and search-provider command language.
+- [ ] 02-02: Verify SearXNG search routing, freshness, domain behavior, and tests.
+
+### Phase 3: Local Search-And-Read
+**Goal**: High-context web reading works without Brave LLM Context or other paid hosted context APIs.
+**Depends on**: Phase 2
+**Requirements**: [READ-01, READ-02, READ-03, READ-04]
+**UI hint**: no
+**Success Criteria**:
+  1. SearXNG-backed `search_and_read` is the local path.
+  2. Page extraction is shared with `fetch_page`.
+  3. Content budgeting/ranking/caching remains compatible with existing output contracts.
+  4. Brave LLM Context is retained only as explicit hosted fallback.
+**Plans**: 2 plans
+
+Plans:
+- [ ] 03-01: Refine SearXNG-backed search-and-read pipeline and provider messaging.
+- [ ] 03-02: Add focused tests for local context composition and hosted fallback boundaries.
+
+### Phase 4: Neuledge Documentation Context
+**Goal**: Library documentation lookups work through local Neuledge Context instead of requiring Context7.
+**Depends on**: Phase 1
+**Requirements**: [DOCS-01, DOCS-02, DOCS-03, DOCS-04, DOCS-05]
+**UI hint**: no
+**Success Criteria**:
+  1. Documentation backend selection supports `neuledge`, `context7`, and `auto`.
+  2. Existing tools remain stable for agents.
+  3. Neuledge invocation is lazy and local-first.
+  4. Context7 is marked hosted/optional.
 **Plans**: 3 plans
 
 Plans:
-- [ ] 03-01: Review command and provider-selection behavior.
-- [ ] 03-02: Review web-search routing and normalization behavior.
-- [ ] 03-03: Review search-and-read integration behavior.
+- [ ] 04-01: Define documentation backend adapter contract.
+- [ ] 04-02: Implement Neuledge backend integration through the existing docs tool surface.
+- [ ] 04-03: Add tests and setup docs for Neuledge/Context7 selection.
 
-### Phase 4: Verification Readiness
-**Goal**: Future maintainers have focused tests and build commands to validate upstream ports quickly.
+### Phase 5: Self-Hosted Page Extraction
+**Goal**: Page extraction can run through self-hosted services or direct local extraction without defaulting to hosted Jina.
 **Depends on**: Phase 3
-**Requirements**: [TEST-01, TEST-02, TEST-03, TEST-04]
+**Requirements**: [PAGE-01, PAGE-02, PAGE-03, PAGE-04, PAGE-05]
 **UI hint**: no
-**Success Criteria** (what must be TRUE):
-  1. Provider preference and command tests cover SearXNG.
-  2. Helper tests cover URL construction, freshness mapping, summaries, and normalization.
-  3. Search-and-read tests cover SearXNG-backed context behavior.
-  4. Build, typecheck, and focused test commands are documented for future ports.
+**Success Criteria**:
+  1. Self-hosted Jina Reader base URL is configurable.
+  2. Hosted Jina is opt-in.
+  3. Direct local extraction remains available.
+  4. SSRF/private URL protections remain before provider dispatch.
+**Plans**: 3 plans
+
+Plans:
+- [ ] 05-01: Define page extraction provider selection contract.
+- [ ] 05-02: Implement self-hosted reader and hosted fallback behavior.
+- [ ] 05-03: Verify direct/local fallback, SSRF boundaries, and search-and-read sharing.
+
+### Phase 6: Local-First Onboarding And Provider UX
+**Goal**: Setup flows explain and configure local/self-hosted options before paid hosted providers.
+**Depends on**: Phases 2, 4, 5
+**Requirements**: [UX-01, UX-02, UX-03, UX-04, UX-05]
+**UI hint**: yes
+**Success Criteria**:
+  1. CLI onboarding presents local model and local service setup first.
+  2. Web onboarding exposes SearXNG, Neuledge, and self-hosted page reader.
+  3. Key manager distinguishes base URLs from API keys.
+  4. Hosted flows still work when selected.
+**Plans**: 3 plans
+
+Plans:
+- [ ] 06-01: Update CLI onboarding and setup command catalog.
+- [ ] 06-02: Update web onboarding state and presentation.
+- [ ] 06-03: Update welcome/key-manager/status surfaces and tests.
+
+### Phase 7: Local-First Verification And Merge Discipline
+**Goal**: Local-first behavior can be verified quickly after upstream merges.
+**Depends on**: Phases 2, 3, 4, 5, 6
+**Requirements**: [TEST-01, TEST-02, TEST-03, TEST-04, TEST-05]
+**UI hint**: no
+**Success Criteria**:
+  1. Focused tests cover each local-first provider path.
+  2. Hosted fallback tests prove opt-in behavior.
+  3. Fork-delta inventory maps files and tests to each local-first feature.
+  4. Upstream merge verification commands are documented.
 **Plans**: 2 plans
 
 Plans:
-- [ ] 04-01: Review focused SearXNG test coverage.
-- [ ] 04-02: Document repeatable verification command set.
+- [ ] 07-01: Add/organize focused local-first tests.
+- [ ] 07-02: Write fork-delta inventory and upstream merge verification checklist.
 
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4
+Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently after Phase 1. Phase 3 depends on search and page extraction contracts. Phase 6 depends on provider surfaces existing. Phase 7 closes the milestone.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Planning Foundation | 0/2 | Not started | - |
-| 2. Upstream Port Hygiene | 0/2 | Not started | - |
-| 3. SearXNG Provider Preservation | 0/3 | Not started | - |
-| 4. Verification Readiness | 0/2 | Not started | - |
+| 1. Local-First Fork Baseline | 0/2 | Not started | - |
+| 2. SearXNG-First Search | 0/2 | Not started | - |
+| 3. Local Search-And-Read | 0/2 | Not started | - |
+| 4. Neuledge Documentation Context | 0/3 | Not started | - |
+| 5. Self-Hosted Page Extraction | 0/3 | Not started | - |
+| 6. Local-First Onboarding And Provider UX | 0/3 | Not started | - |
+| 7. Local-First Verification And Merge Discipline | 0/2 | Not started | - |

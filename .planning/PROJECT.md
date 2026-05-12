@@ -1,12 +1,14 @@
-# GSD 2 Fork Maintenance
+# GSD2 Local-First Fork
 
 ## What This Is
 
-This project is the working plan for maintaining this GSD 2 fork: a standalone TypeScript coding-agent CLI built on vendored Pi packages, bundled workflow extensions, a Next.js web mode, native Rust helpers, and editor integrations. The immediate focus is to keep the fork aligned with current upstream while preserving the local search-provider work, especially SearXNG support, and making future planning artifacts visible in git.
+This project is the working plan for redefining this GSD 2 fork as a local-first coding-agent CLI while keeping it maintainable against upstream. The fork should preserve upstream compatibility where practical, but its product direction is now broader than a single SearXNG patch: local/self-hosted providers should be first-class, cloud APIs should be optional, and paid service assumptions should be visible and replaceable.
+
+The codebase remains a standalone TypeScript CLI built on vendored Pi packages, bundled workflow extensions, a Next.js web mode, Rust native helpers, and editor integrations.
 
 ## Core Value
 
-The fork must stay safely portable to upstream GSD 2 while retaining the local capabilities that matter.
+GSD2 must be usable with local or self-hosted infrastructure by default, while keeping fork-specific changes small enough to rebase onto upstream safely.
 
 ## Requirements
 
@@ -17,66 +19,91 @@ The fork must stay safely portable to upstream GSD 2 while retaining the local c
 - ✓ The core GSD workflow engine is bundled as `src/resources/extensions/gsd` — existing
 - ✓ Web mode is implemented through `src/web/*` services and the Next.js app in `web/` — existing
 - ✓ Native performance helpers are implemented in Rust under `native/crates/*` with TypeScript wrappers in `packages/native` — existing
-- ✓ Bundled search tooling supports Brave, Tavily, Ollama, and the local SearXNG provider path — existing
+- ✓ Bundled search tooling has a SearXNG provider path in this fork — existing local change
 - ✓ A brownfield codebase map exists under `.planning/codebase/` — existing
 
 ### Active
 
-- [ ] Keep `.planning/` artifacts tracked so GSD project context survives across sessions and commits.
-- [ ] Preserve SearXNG provider support across future upstream syncs.
-- [ ] Keep search provider selection and `search_and_read` behavior covered by focused tests.
-- [ ] Maintain a clear upstream-porting workflow for local fork changes.
-- [ ] Avoid broad rewrites while the working tree contains large unrelated local changes.
+- [ ] Treat the previous generated roadmap as invalid because it was created without user input.
+- [ ] Replan the fork around local-first operation rather than only SearXNG preservation.
+- [ ] Make SearXNG the preferred self-hosted web search path when configured.
+- [ ] Add Neuledge Context support as the local-first documentation backend and keep Context7 as optional hosted compatibility.
+- [ ] Add self-hosted Jina Reader/page extraction support and make hosted page extraction opt-in.
+- [ ] Replace Brave LLM Context dependence with a local composition path: search provider -> page extraction -> local ranking/budgeting.
+- [ ] Make onboarding, key management, welcome/status surfaces present local/self-hosted setup first.
+- [ ] Audit paid/API-key/cloud dependencies and classify each as local replacement, optional hosted fallback, or explicitly out of scope.
+- [ ] Keep every fork feature behind narrow adapters, settings, and tests so upstream merges remain manageable.
 
 ### Out of Scope
 
-- Replacing the vendored Pi architecture — too large and not needed for current fork maintenance.
-- Redesigning the full web UI — not part of the current upstream-porting objective.
-- Reworking `.gsd/` runtime state format — high data-loss risk and unrelated to the active scope.
-- Adding new external search providers beyond preserving SearXNG — defer until SearXNG is stable on upstream.
+- Voice/transcription changes — explicitly excluded for this milestone.
+- Full rewrite of vendored Pi packages — too broad and harmful to upstream mergeability.
+- Replacing every SaaS integration immediately — classify first, then replace in priority order.
+- Large web UI redesign — only local-first onboarding/settings surfaces are in scope.
+- Committing unrelated dirty worktree changes — the checkout is intentionally dirty and must stay reviewable.
+
+## Current Milestone: v0.2 Local-First Fork Definition
+
+**Goal:** Redefine GSD2 as a local-first fork and plan the first implementation waves for self-hosted search, documentation, page extraction, and onboarding.
+
+**Target features:**
+- Local-first provider policy and fork-delta tracking.
+- SearXNG-first search behavior and local `search_and_read` path.
+- Neuledge Context support replacing Context7 as the preferred docs backend.
+- Self-hosted Jina Reader/page extraction support.
+- Onboarding/key-manager/welcome surfaces that guide users toward local/self-hosted setup.
+- Paid/cloud dependency audit with replacement roadmap.
 
 ## Context
 
-The codebase map describes this as a large TypeScript/Node monorepo with Rust native modules, a Next.js web frontend, a VS Code extension, an Electron studio, and bundled agent extensions. The current checkout is brownfield and dirty, with broad pre-existing modifications across docs, native code, Pi packages, root source, web, bundled skills, tests, and editor integrations.
+The user clarified that the previous generated phases are not valid because they were created without input. The actual goal is a GSD2 local-first fork, not just maintaining a small upstream patch. Upstream supports local model setup through configuration, but current UX and bundled integrations still assume hosted providers in multiple places.
 
-Recent work ported the fork's SearXNG provider modifications to current upstream in a clean worktree and pushed/merged that branch to `origin/main`. The original checkout remains on `feature/searxng-provider` and should be handled carefully because it contains extensive unrelated local changes.
+Known local-first targets:
+- Search: SearXNG should be first-class and preferably default when configured.
+- Documentation context: Neuledge Context should be supported instead of requiring Context7.
+- Page extraction: self-hosted Jina Reader should be supported; hosted Jina can remain optional.
+- Search-and-read: Brave LLM Context should have a free/local replacement path using SearXNG plus local/self-hosted extraction.
+- Onboarding: local model, SearXNG, Neuledge Context, and self-hosted reader setup should be surfaced before paid API-key flows.
 
-The `.planning/codebase/` map was generated on 2026-05-11 and should be treated as the planning baseline for this project. `.planning/` was also removed from `.gitignore` so new project context can be committed normally.
+Known paid/cloud surfaces to audit include Tavily, Brave Search, Brave LLM Context, Context7, hosted Jina, Ollama Cloud web search/fetch, Google/Gemini search, paid LLM provider onboarding, Slack/Discord/Telegram remote questions, GitHub SaaS workflows, and npm update checks. Voice/Groq transcription is intentionally out of scope for now.
 
 ## Constraints
 
-- **Brownfield safety**: Existing local changes must not be reverted or mixed into planning commits — the worktree is intentionally dirty.
-- **Upstream compatibility**: Local changes should be small, portable patches against current upstream GSD 2.
-- **Runtime compatibility**: Node.js 22+ and npm remain the expected baseline because they are declared in `package.json`.
-- **Startup performance**: Loader and extension entrypoints should preserve lazy-loading patterns to avoid CLI startup regressions.
-- **Platform support**: Windows, macOS, and Linux behavior must stay covered because native modules, paths, shells, and symlinks are platform-sensitive.
-- **Security**: Search/provider work must avoid leaking API keys, tokens, or local secrets into logs, docs, tests, or commits.
+- **Brownfield safety**: Existing local changes must not be reverted or mixed into planning commits.
+- **Upstream compatibility**: Prefer additive adapters, env/config switches, and narrow extension points over broad rewrites.
+- **Local-first defaults**: If a local/self-hosted provider is configured, it should win over paid hosted equivalents unless the user explicitly chooses hosted.
+- **Runtime compatibility**: Node.js 22+ and npm remain the expected baseline.
+- **Startup performance**: Heavy integrations such as browser rendering, Neuledge MCP, or Jina self-host calls must lazy-load or run only when invoked.
+- **Platform support**: Windows, macOS, and Linux behavior must remain covered for paths, child processes, shells, and native modules.
+- **Security**: Provider work must avoid leaking API keys, tokens, local URLs with secrets, or private documents into logs, tests, docs, or commits.
+- **Privacy**: Hosted fallbacks must be visibly opt-in when they send URLs, page content, docs queries, or source context to third parties.
 
 ## Key Decisions
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Track `.planning/` in git | Project context should survive normal commits and future GSD workflows. | — Pending |
-| Treat SearXNG as the active local capability to preserve | It is the fork-specific modification already ported to current upstream. | — Pending |
-| Keep planning commits scoped to `.planning/` and project guidance | The worktree contains extensive unrelated changes that should not be mixed into project initialization. | — Pending |
-| Use conservative brownfield roadmap phases | The repo is large and safety-critical; planning should emphasize preservation, tests, and upstream hygiene. | — Pending |
+| Invalidate the previous roadmap | It was generated before the user clarified the fork direction. | ✓ Replaced by v0.2 planning |
+| Make local-first the fork identity | The fork exists to reduce dependence on paid APIs and hosted services. | — Pending implementation |
+| Keep hosted providers as optional fallbacks | Some users may still want Brave, Tavily, Context7, hosted Jina, or hosted LLMs. | — Pending implementation |
+| Keep voice out of scope | User explicitly said not to touch voice now. | ✓ Boundary set |
+| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | — Pending implementation |
 
 ## Evolution
 
 This document evolves at phase transitions and milestone boundaries.
 
-**After each phase transition** (via `$gsd-transition`):
-1. Requirements invalidated? → Move to Out of Scope with reason
-2. Requirements validated? → Move to Validated with phase reference
-3. New requirements emerged? → Add to Active
-4. Decisions to log? → Add to Key Decisions
-5. "What This Is" still accurate? → Update if drifted
+**After each phase transition**:
+1. Requirements invalidated? Move to Out of Scope with reason.
+2. Requirements validated? Move to Validated with phase reference.
+3. New requirements emerged? Add to Active.
+4. Decisions to log? Add to Key Decisions.
+5. "What This Is" still accurate? Update if drifted.
 
-**After each milestone** (via `$gsd-complete-milestone`):
-1. Full review of all sections
-2. Core Value check — still the right priority?
-3. Audit Out of Scope — reasons still valid?
-4. Update Context with current state
+**After each milestone**:
+1. Full review of all sections.
+2. Core Value check: still local-first and upstream-mergeable?
+3. Audit Out of Scope: reasons still valid?
+4. Update Context with current implementation state.
 
 ---
-*Last updated: 2026-05-11 after initialization*
+*Last updated: 2026-05-12 after user-approved local-first replanning*

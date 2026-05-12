@@ -2,17 +2,17 @@
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-05-11)
+See: .planning/PROJECT.md (updated 2026-05-12)
 
-**Core value:** The fork must stay safely portable to upstream GSD 2 while retaining the local capabilities that matter.
-**Current focus:** Phase 1: Planning Foundation
+**Core value:** GSD2 must be usable with local or self-hosted infrastructure by default, while keeping fork-specific changes small enough to rebase onto upstream safely.
+**Current focus:** Phase 1: Local-First Fork Baseline
 
 ## Current Position
 
-Phase: 1 of 4 (Planning Foundation)
+Phase: 1 of 7 (Local-First Fork Baseline)
 Plan: 0 of 2 in current phase
-Status: Ready to plan
-Last activity: 2026-05-11 — Project initialized from brownfield codebase map
+Status: Replanned, ready to plan Phase 1
+Last activity: 2026-05-12 — Previous generated roadmap invalidated and replaced with user-directed local-first fork plan
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -42,17 +42,24 @@ Progress: [░░░░░░░░░░] 0%
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
-- [Initialization]: Track `.planning/` in git so planning context persists.
-- [Initialization]: Treat SearXNG provider support as the active local capability to preserve.
-- [Initialization]: Keep planning commits scoped away from unrelated dirty worktree changes.
+- [2026-05-12]: Previous phases are invalid because they were created without user input.
+- [2026-05-12]: Redefine the fork as local-first, not only SearXNG-preservation.
+- [2026-05-12]: Add Neuledge Context support and keep Context7 optional/hosted.
+- [2026-05-12]: Add self-hosted Jina Reader/page extraction support; hosted Jina is optional.
+- [2026-05-12]: Do not touch voice/transcription in this milestone.
+- [2026-05-12]: Commit planning artifacts separately from unrelated dirty worktree changes.
 
 ### Pending Todos
 
-None yet.
+- Plan Phase 1 through `$gsd-plan-phase 1`.
+- Preserve existing dirty code changes unless explicitly scoped into a later phase.
+- Before implementation commits, stage only files owned by that phase.
 
 ### Blockers/Concerns
 
-- [Initialization]: The checkout contains extensive unrelated local changes; future implementation commits should inspect staging carefully.
+- The checkout contains extensive unrelated local changes; every commit needs explicit path staging.
+- Some target integrations may need current upstream/API verification during their own phases.
+- Neuledge Context integration details should be verified against the installed package/docs during Phase 4 planning.
 
 ## Deferred Items
 
@@ -60,10 +67,13 @@ Items acknowledged and carried forward from previous milestone close:
 
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
-| *(none)* | | | |
+| Voice | Replace or localize voice/transcription provider | Explicitly out of scope | 2026-05-12 |
+| Remote questions | Local alternatives to Slack/Discord/Telegram | v0.3 candidate | 2026-05-12 |
+| GitHub SaaS | Forgejo/Gitea/local issue alternatives | v0.3 candidate | 2026-05-12 |
+| Updates | Offline/local registry update behavior | v0.3 candidate | 2026-05-12 |
 
 ## Session Continuity
 
-Last session: 2026-05-11 14:00 UTC
-Stopped at: Project initialization complete; Phase 1 ready for discussion/planning
+Last session: 2026-05-12 UTC
+Stopped at: Local-first fork roadmap replaced invalid generated phases
 Resume file: None
