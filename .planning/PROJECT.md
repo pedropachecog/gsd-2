@@ -21,17 +21,17 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 - ✓ Native performance helpers are implemented in Rust under `native/crates/*` with TypeScript wrappers in `packages/native` — existing
 - ✓ Bundled search tooling has a SearXNG provider path in this fork — existing local change
 - ✓ A brownfield codebase map exists under `.planning/codebase/` — existing
+- ✓ Prior generated roadmap is invalidated and archived outside active planning — validated in Phase 1: Local-First Fork Baseline
+- ✓ Local-first fork policy and authoritative fork docs exist — validated in Phase 1: Local-First Fork Baseline
+- ✓ Paid/API-key/cloud dependency inventory exists with replacement classifications — validated in Phase 1: Local-First Fork Baseline
 
 ### Active
 
-- [ ] Treat the previous generated roadmap as invalid because it was created without user input.
-- [ ] Replan the fork around local-first operation rather than only SearXNG preservation.
 - [ ] Make SearXNG the preferred self-hosted web search path when configured.
 - [ ] Add Neuledge Context support as the local-first documentation backend and keep Context7 as optional hosted compatibility.
 - [ ] Add self-hosted Jina Reader/page extraction support and make hosted page extraction opt-in.
 - [ ] Replace Brave LLM Context dependence with a local composition path: search provider -> page extraction -> local ranking/budgeting.
 - [ ] Make onboarding, key management, welcome/status surfaces present local/self-hosted setup first.
-- [ ] Audit paid/API-key/cloud dependencies and classify each as local replacement, optional hosted fallback, or explicitly out of scope.
 - [ ] Keep every fork feature behind narrow adapters, settings, and tests so upstream merges remain manageable.
 
 ### Out of Scope
@@ -45,6 +45,10 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 ## Current Milestone: v0.2 Local-First Fork Definition
 
 **Goal:** Redefine GSD2 as a local-first fork and plan the first implementation waves for self-hosted search, documentation, page extraction, and onboarding.
+
+## Current State
+
+Phase 1 complete — the fork baseline is documented through authoritative policy, cloud dependency inventory, upstream merge strategy, and invalid-roadmap archive docs. Phase 2 is next: SearXNG-first search behavior.
 
 ## Authoritative Fork Docs
 
@@ -91,10 +95,10 @@ Known paid/cloud surfaces to audit include Tavily, Brave Search, Brave LLM Conte
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
 | Invalidate the previous roadmap | It was generated before the user clarified the fork direction. | ✓ Replaced by v0.2 planning |
-| Make local-first the fork identity | The fork exists to reduce dependence on paid APIs and hosted services. | — Pending implementation |
+| Make local-first the fork identity | The fork exists to reduce dependence on paid APIs and hosted services. | ✓ Policy established in Phase 1; implementation pending |
 | Keep hosted providers as optional fallbacks | Some users may still want Brave, Tavily, Context7, hosted Jina, or hosted LLMs. | — Pending implementation |
 | Keep voice out of scope | User explicitly said not to touch voice now. | ✓ Boundary set |
-| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | — Pending implementation |
+| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | ✓ Merge discipline documented in Phase 1; implementation pending |
 
 ## Evolution
 
@@ -114,4 +118,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current implementation state.
 
 ---
-*Last updated: 2026-05-12 after user-approved local-first replanning*
+*Last updated: 2026-05-12 after Phase 1 completion*
