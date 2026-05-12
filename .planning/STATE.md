@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Phase 1 planned; ready to execute
-last_updated: "2026-05-12T18:25:24.143Z"
-last_activity: 2026-05-12 -- Phase 01 planning complete
+stopped_at: Phase 1 baseline docs executable
+last_updated: "2026-05-12T22:09:07Z"
+last_activity: 2026-05-12 -- Phase 1 baseline docs execution in progress
 progress:
   total_phases: 7
   completed_phases: 0
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-12)
 
 **Core value:** GSD2 must be usable with local or self-hosted infrastructure by default, while keeping fork-specific changes small enough to rebase onto upstream safely.
-**Current focus:** Execute Phase 1: Local-First Fork Baseline
+**Current focus:** Phase 1 baseline docs — local-first policy, cloud dependency inventory, upstream merge strategy, and invalid-roadmap archive
 
 ## Current Position
 
-Phase: 1 of 7 (Local-First Fork Baseline)
-Plan: 0 of 2 in current phase
-Status: Ready to execute
-Last activity: 2026-05-12 -- Phase 01 planning complete
+Phase: 01 (local-first-fork-baseline) — EXECUTING
+Plan: 2 of 2
+Status: Executing Phase 1 baseline docs
+Last activity: 2026-05-12 -- Phase 1 baseline docs execution in progress
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -66,10 +66,11 @@ Recent decisions affecting current work:
 - [2026-05-12]: Add self-hosted Jina Reader/page extraction support; hosted Jina is optional.
 - [2026-05-12]: Do not touch voice/transcription in this milestone.
 - [2026-05-12]: Commit planning artifacts separately from unrelated dirty worktree changes.
+- [2026-05-12]: Preserve local-first fork deltas through docs/fork/UPSTREAM_MERGE_STRATEGY.md.
 
 ### Pending Todos
 
-- Execute Phase 1 through `$gsd-execute-phase 01`.
+- Complete Phase 1 baseline docs execution and create `01-02-SUMMARY.md`.
 - Preserve existing dirty code changes unless explicitly scoped into a later phase.
 - Before implementation commits, stage only files owned by that phase.
 

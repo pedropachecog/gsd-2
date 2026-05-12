@@ -33,11 +33,12 @@ The implementation order starts with policy and inventory, then replaces the mos
   2. Cloud/API-key dependency inventory exists.
   3. Fork-delta preservation rules are documented.
   4. Voice is explicitly excluded from this milestone.
+**Authoritative docs:** docs/fork/LOCAL_FIRST_POLICY.md, docs/fork/CLOUD_DEPENDENCY_INVENTORY.md, docs/fork/UPSTREAM_MERGE_STRATEGY.md, docs/fork/archive/invalid-generated-roadmap-2026-05-12/README.md.
 **Plans**: 2 plans
 
 Plans:
-- [ ] 01-01: Document local-first policy and paid/cloud dependency inventory.
-- [ ] 01-02: Document upstream merge strategy and fork-delta boundaries.
+- [ ] 01-01-PLAN.md - Document local-first policy and paid/cloud dependency inventory.
+- [ ] 01-02-PLAN.md - Document upstream merge strategy and fork-delta boundaries.
 
 ### Phase 2: SearXNG-First Search
 **Goal**: Web search prefers the configured self-hosted provider without removing hosted provider compatibility.
