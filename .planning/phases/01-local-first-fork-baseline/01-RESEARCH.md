@@ -429,13 +429,13 @@ This checklist implements the user-approved merge discipline decisions. [VERIFIE
 |---|-------|---------|---------------|
 | A1 | The research validity window is estimated at 30 days for documentation structure. [ASSUMED] | Metadata | Low; planner should re-run inventory grep after upstream merges or provider code changes. [VERIFIED: `.planning/codebase/CONCERNS.md`] |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Are there any non-git external generated-roadmap artifacts that need archival treatment?**
+1. **RESOLVED: Are there any non-git external generated-roadmap artifacts that need archival treatment?**
    - What we know: Active `.planning/phases` currently contains only new local-first phase directories and Phase 1 context/log files. [VERIFIED: `find .planning/phases -maxdepth 2 -type f`]
    - What we know from git history: The prior invalid May 2026 generated plan is recoverable from commit `21cbb2643`, specifically `.planning/ROADMAP.md` and `.planning/REQUIREMENTS.md`; that commit had no `.planning/phases` files. [VERIFIED: `git show 21cbb2643:.planning/ROADMAP.md`; VERIFIED: `git show 21cbb2643:.planning/REQUIREMENTS.md`; VERIFIED: `git ls-tree -r --name-only 21cbb2643 .planning/phases`]
-   - What's unclear: Whether the user has any external, untracked, or non-git generated planning artifacts they expect to archive. [VERIFIED: `git status --short .planning`; VERIFIED: `git ls-files .planning`]
-   - Recommendation: Plan an archive README that cites `21cbb2643` as the invalid generated-roadmap source, states that no active phase-directory artifacts were found, and adds any user-supplied external artifacts only if provided during execution. [VERIFIED: `.planning/phases/01-local-first-fork-baseline/01-CONTEXT.md`]
+   - Resolution: For Phase 1 planning, archive scope is limited to repo-local active `.planning` artifacts and git-history evidence. No active invalid old phase artifacts were found in the repository, and external non-git artifacts are not phase inputs unless the user supplies them explicitly before or during execution. [VERIFIED: `git status --short .planning`; VERIFIED: `git ls-files .planning`]
+   - Execution rule: Plan an archive README that cites `21cbb2643` as the invalid generated-roadmap source, states that no active phase-directory artifacts were found, and does not invent external artifacts. If the user later supplies external generated-roadmap artifacts, add them through a targeted follow-up update. [VERIFIED: `.planning/phases/01-local-first-fork-baseline/01-CONTEXT.md`]
 
 ## Environment Availability
 
