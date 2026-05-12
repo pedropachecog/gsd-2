@@ -177,6 +177,8 @@ Use these entry points:
 Do not make direct repo edits outside a GSD workflow unless the user explicitly asks to bypass it.
 
 Discussion mode rule: when a GSD workflow is set to discussion mode, never auto-accept default or recommended answers just because interactive prompts are unavailable. Use text mode instead: present numbered plain-text choices and wait for the user's explicit response. Only auto-select defaults when the user explicitly requested `--auto` or an equivalent automation mode.
+
+Discussion choice format: when presenting GSD discussion decisions, always show all meaningful alternatives and mark exactly one option as **Recommended** with a short reason. Do not offer vague options such as "agent discretion", "you decide", or equivalent placeholders. If the user wants the agent to decide, first present the concrete alternatives and the recommendation, then let the user explicitly accept the recommendation.
 <!-- GSD:workflow-end -->
 
 
