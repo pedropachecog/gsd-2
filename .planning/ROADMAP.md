@@ -37,8 +37,8 @@ The implementation order starts with policy and inventory, then replaces the mos
 **Plans**: 2 plans
 
 Plans:
-- [ ] 01-01-PLAN.md - Document local-first policy and paid/cloud dependency inventory.
-- [ ] 01-02-PLAN.md - Document upstream merge strategy and fork-delta boundaries.
+- [x] 01-01-PLAN.md - Document local-first policy and paid/cloud dependency inventory.
+- [x] 01-02-PLAN.md - Document upstream merge strategy and fork-delta boundaries.
 
 ### Phase 2: SearXNG-First Search
 **Goal**: Web search prefers the configured self-hosted provider without removing hosted provider compatibility.
