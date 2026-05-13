@@ -1,8 +1,8 @@
 ---
 phase: 02-searxng-first-search
-reviewed: 2026-05-13T04:53:31Z
+reviewed: 2026-05-13T11:12:57Z
 depth: standard
-files_reviewed: 9
+files_reviewed: 10
 files_reviewed_list:
   - docs/fork/CLOUD_DEPENDENCY_INVENTORY.md
   - docs/fork/UPSTREAM_MERGE_STRATEGY.md
@@ -10,99 +10,98 @@ files_reviewed_list:
   - src/resources/extensions/search-the-web/provider.ts
   - src/resources/extensions/search-the-web/tool-search.ts
   - src/tests/provider.test.ts
+  - src/tests/search-env-test-helpers.ts
   - src/tests/search-provider-command.test.ts
   - src/tests/search-searxng.test.ts
   - src/tests/search-tavily.test.ts
 findings:
   critical: 0
-  warning: 2
-  info: 0
-  total: 2
+  warning: 3
+  info: 1
+  total: 4
 status: issues_found
 ---
 
 # Phase 02: Code Review Report
 
-**Reviewed:** 2026-05-13T04:53:31Z
+**Reviewed:** 2026-05-13T11:12:57Z
 **Depth:** standard
-**Files Reviewed:** 9
+**Files Reviewed:** 10
 **Status:** issues_found
 
 ## Summary
 
-Reviewed the Phase 02 search provider implementation, SearXNG routing/error behavior, fork documentation, and focused tests. The SearXNG-first auto path and configured-SearXNG failure handling are mostly aligned with the phase summaries, and the focused test command passed in the current shell.
-
-Two issues remain: explicit hosted-provider selection can still fall through to a different hosted provider when the selected provider is not credentialed, and several provider tests are not fully isolated from ambient search environment/preferences.
-
-Verification run during review:
-
-```bash
-node scripts/link-workspace-packages.cjs && node --import ./src/resources/extensions/gsd/tests/resolve-ts.mjs --experimental-strip-types --test src/tests/provider.test.ts src/tests/search-provider-command.test.ts src/tests/search-searxng.test.ts src/tests/search-tavily.test.ts
-```
-
-Result: PASS, 56 tests.
+Reviewed the listed fork documentation, search provider command/resolution code, search tool implementation, and focused tests at standard depth. No critical security issues were found. The main risks are correctness issues in provider preference precedence and provider-specific domain filtering/caching.
 
 ## Warnings
 
-### WR-01: Explicit Hosted Selection Can Fall Through To Another Hosted Provider
+### WR-01: `search_provider: auto` In Preferences Does Not Override Stored Preference
 
-**File:** `src/resources/extensions/search-the-web/provider.ts:147`
+**File:** `src/resources/extensions/search-the-web/provider.ts:98`
 
-**Issue:** When a user explicitly selects a hosted provider but that provider's credential is missing, the resolver falls back to configured SearXNG first, but if SearXNG is not configured it still silently falls through to other hosted providers (`provider.ts:147-148`, `provider.ts:161-162`, `provider.ts:175-176`). That contradicts the Phase 02 summaries and fork docs wording that hosted fallbacks remain available when explicitly selected and credentialed. It can send a search query to a different hosted provider than the user selected simply because another hosted key exists.
+**Issue:** The resolver comment says `preferences.md` takes priority over `auth.json`, but `resolveEffectivePreference()` only returns a markdown preference when it is neither `auto` nor `native`. If a user sets `search_provider: auto` in `.gsd/preferences.md` to restore local-first auto behavior, a stale `/search-provider` value stored in auth still wins.
 
-**Fix:** For explicit hosted preferences, return the selected hosted provider only when its credential exists; otherwise use configured SearXNG with a notice, or return setup guidance without trying other hosted providers.
+**Fix:** Treat `auto` from validated preferences as an explicit preference; keep only `native` as the value ignored by this tool-specific resolver.
 
 ```ts
-if (pref === 'tavily') {
-  if (hasTavily) return { preference: pref, provider: 'tavily' }
-  if (hasSearxng) {
-    return {
-      preference: pref,
-      provider: 'searxng',
-      notice: 'Selected Tavily is unavailable because TAVILY_API_KEY is not set; using SearXNG from SEARXNG_BASE_URL.',
-    }
-  }
-  return {
-    preference: pref,
-    provider: null,
-    setupGuidance: 'Tavily is selected but TAVILY_API_KEY is not set. Set TAVILY_API_KEY, choose auto, or configure SEARXNG_BASE_URL.',
-  }
+const mdPref = resolveSearchProviderFromPreferences()
+if (mdPref && mdPref !== 'native') {
+  return mdPref
 }
 ```
 
-Apply the same pattern for `brave` and `ollama`, and update/remove the test that currently asserts cross-hosted fallback when the preferred key is missing.
+Add a regression test where auth stores `brave`, `.gsd/preferences.md` sets `search_provider: auto`, and `SEARXNG_BASE_URL` makes `resolveSearchProvider()` return `searxng`.
 
-### WR-02: Provider Tests Still Depend On Ambient Search Env And Preferences
+### WR-02: Tavily Domain Searches Share One Cache Entry Across Domains
 
-**File:** `src/tests/search-tavily.test.ts:188`
+**File:** `src/resources/extensions/search-the-web/tool-search.ts:449`
 
-**Issue:** Several tests that assert auto provider resolution only set or clear a subset of provider environment variables. For example, `search-tavily.test.ts:188-197`, `search-tavily.test.ts:206-215`, and `search-tavily.test.ts:279-288` leave `SEARXNG_BASE_URL` and/or `OLLAMA_API_KEY` inherited from the developer/CI environment. With Phase 02's new precedence, an ambient `SEARXNG_BASE_URL` makes auto resolve to SearXNG instead of the expected Tavily/Brave/null. The same pattern appears in `src/tests/provider.test.ts:114`, where the test expects Tavily in auto mode while leaving `SEARXNG_BASE_URL` inherited. The focused command passes in a clean shell, but the tests are not portable for developers who actually have SearXNG configured.
+**Issue:** The cache key includes `effectiveQuery`, freshness, summary, and provider, but not `params.domain`. That works for Brave and SearXNG because the domain is folded into `effectiveQuery`; Tavily sends the domain separately via `include_domains`, so searches for the same query against different domains collide and can return cached results from the wrong domain. The duplicate-search guard uses the same key, so it can also treat distinct domain searches as repeated identical searches.
 
-**Fix:** Use a shared helper that snapshots and sets all search-related env vars for every provider-resolution test, and bypass auth/preferences when the test is specifically about auto env precedence.
+**Fix:** Normalize the domain and include it in the cache key for every provider.
 
 ```ts
-function withSearchEnv(
-  vars: Partial<Record<'TAVILY_API_KEY' | 'BRAVE_API_KEY' | 'OLLAMA_API_KEY' | 'SEARXNG_BASE_URL', string | undefined>>,
-  fn: () => void,
-): void {
-  return withEnv({
-    TAVILY_API_KEY: undefined,
-    BRAVE_API_KEY: undefined,
-    OLLAMA_API_KEY: undefined,
-    SEARXNG_BASE_URL: undefined,
-    ...vars,
-  }, fn)
-}
-
-withSearchEnv({ TAVILY_API_KEY: 'tvly-test-key' }, () => {
-  assert.equal(resolveSearchProvider('auto'), 'tavily')
-})
+const domainKey = params.domain?.trim().toLowerCase() ?? ""
+const cacheKey =
+  normalizeQuery(effectiveQuery) +
+  `|d:${domainKey}|f:${freshness || ""}|s:${wantSummary}|p:${provider}`
 ```
 
-For tests that intentionally exercise persisted preferences, also run under a temporary cwd with a temporary `.gsd/preferences.md`/`GSD_HOME` established before importing provider modules.
+Update the Tavily cache tests to execute the registered tool with two different `domain` values and assert two fetches / distinct cached results.
+
+### WR-03: Ollama Search Ignores The Domain Filter
+
+**File:** `src/resources/extensions/search-the-web/tool-search.ts:439`
+
+**Issue:** The tool advertises domain filtering, and `renderCall()` displays `site:${args.domain}`, but the implementation only applies domain filtering for Brave/SearXNG or Tavily. When the effective provider is Ollama, `executeOllamaSearch()` receives `params.query` unchanged, so a caller-supplied `domain` has no effect.
+
+**Fix:** Apply the same `site:` query transformation for Ollama, or add an Ollama-specific request field if the API supports one, then pass `effectiveQuery` to `executeOllamaSearch()`.
+
+```ts
+if ((provider === "brave" || provider === "searxng" || provider === "ollama") && params.domain) {
+  if (!effectiveQuery.toLowerCase().includes("site:")) {
+    effectiveQuery = `site:${params.domain} ${effectiveQuery}`
+  }
+}
+
+// ...
+{ query: effectiveQuery, count: 10 }
+```
+
+Add an Ollama test that passes `domain` and asserts the mocked request body contains the restricted query.
+
+## Info
+
+### IN-01: Tavily Tests Replicate Implementation Instead Of Exercising It
+
+**File:** `src/tests/search-tavily.test.ts:127`
+
+**Issue:** Several Tavily tests construct request bodies or hardcoded messages directly in the test rather than invoking the registered `search-the-web` tool path. Those tests can pass while the real implementation regresses; for example, the current suite does not catch the Tavily domain cache collision above.
+
+**Fix:** Prefer the existing mock-PI pattern used by the explicit Tavily test: register the tool, set the provider/env state, execute the tool, and assert the captured fetch request and returned details.
 
 ---
 
-_Reviewed: 2026-05-13T04:53:31Z_
+_Reviewed: 2026-05-13T11:12:57Z_
 _Reviewer: Codex (gsd-code-reviewer)_
 _Depth: standard_
