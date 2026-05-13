@@ -26,7 +26,7 @@ import {
   getBraveApiKey,
   getSearxngBaseUrl,
   braveHeaders,
-  resolveSearchProvider,
+  resolveSearchProviderDetails,
 } from "./provider.js";
 import { normalizeTavilyResult, mapFreshnessToTavily, type TavilySearchResponse } from "./tavily.js";
 import {
@@ -108,6 +108,7 @@ interface SearchDetails {
   error?: string;
   retryAfterMs?: number;
   provider?: 'tavily' | 'brave' | 'ollama' | 'searxng';
+  providerNotice?: string;
 }
 
 // =============================================================================
@@ -397,12 +398,21 @@ export function registerSearchTool(pi: ExtensionAPI) {
       // ------------------------------------------------------------------
       // Resolve search provider
       // ------------------------------------------------------------------
-      const provider = resolveSearchProvider();
+      const resolution = resolveSearchProviderDetails();
+      const provider = resolution.provider;
       if (!provider) {
+        if (resolution.setupGuidance) {
+          return {
+            content: [{ type: "text", text: `Web search unavailable: ${resolution.setupGuidance}` }],
+            isError: true,
+            details: { errorKind: "auth_error", error: "SearXNG setup required" } satisfies Partial<SearchDetails>,
+          };
+        }
+
         return {
-          content: [{ type: "text", text: "Web search unavailable: No search provider is configured. Use secure_env_collect to set TAVILY_API_KEY, BRAVE_API_KEY, OLLAMA_API_KEY, or SEARXNG_BASE_URL." }],
+          content: [{ type: "text", text: "Web search unavailable: No search provider is configured. Set SEARXNG_BASE_URL for local/self-hosted SearXNG first, or configure hosted fallback keys TAVILY_API_KEY, BRAVE_API_KEY, or OLLAMA_API_KEY." }],
           isError: true,
-          details: { errorKind: "auth_error", error: "No search API key set" } satisfies Partial<SearchDetails>,
+          details: { errorKind: "auth_error", error: "No search provider configured" } satisfies Partial<SearchDetails>,
         };
       }
 
@@ -504,6 +514,7 @@ export function registerSearchTool(pi: ExtensionAPI) {
           correctedQuery: cached.correctedQuery,
           moreResultsAvailable: cached.moreResultsAvailable,
           provider,
+          ...(resolution.notice ? { providerNotice: resolution.notice } : {}),
         };
 
         return { content: [{ type: "text", text: content }], details };
@@ -641,6 +652,7 @@ export function registerSearchTool(pi: ExtensionAPI) {
           correctedQuery: searchResult.correctedQuery,
           moreResultsAvailable: searchResult.moreResultsAvailable,
           provider,
+          ...(resolution.notice ? { providerNotice: resolution.notice } : {}),
         };
 
         return { content: [{ type: "text", text: content }], details };

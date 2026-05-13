@@ -17,7 +17,7 @@ import {
   getSearxngBaseUrl,
   getSearchProviderPreference,
   setSearchProviderPreference,
-  resolveSearchProvider,
+  resolveSearchProviderDetails,
   type SearchProviderPreference,
 } from './provider.js'
 
@@ -32,10 +32,10 @@ function providerStatus(provider: 'tavily' | 'brave' | 'ollama' | 'searxng'): st
 
 function buildSelectOptions(): string[] {
   return [
-    `tavily (key: ${providerStatus('tavily')})`,
-    `brave (key: ${providerStatus('brave')})`,
-    `ollama (key: ${providerStatus('ollama')})`,
-    `searxng (url: ${providerStatus('searxng')})`,
+    `tavily (hosted fallback, key: ${providerStatus('tavily')})`,
+    `brave (hosted fallback, key: ${providerStatus('brave')})`,
+    `ollama (hosted fallback, key: ${providerStatus('ollama')})`,
+    `searxng (local/self-hosted, url: ${providerStatus('searxng')})`,
     `auto`,
   ]
 }
@@ -50,7 +50,7 @@ function parseSelectChoice(choice: string): SearchProviderPreference {
 
 export function registerSearchProviderCommand(pi: ExtensionAPI): void {
   pi.registerCommand('search-provider', {
-    description: 'Switch search provider (tavily, brave, ollama, searxng, auto)',
+    description: 'Switch search provider (auto is local-first: SearXNG via SEARXNG_BASE_URL, then hosted Tavily, Brave, or Ollama Cloud fallbacks)',
 
     getArgumentCompletions(prefix: string): AutocompleteItem[] | null {
       const trimmed = prefix.trim().toLowerCase()
@@ -59,11 +59,11 @@ export function registerSearchProviderCommand(pi: ExtensionAPI): void {
         .map((p) => {
           let description: string
           if (p === 'auto') {
-            description = `Auto-select (tavily: ${providerStatus('tavily')}, brave: ${providerStatus('brave')}, ollama: ${providerStatus('ollama')}, searxng: ${providerStatus('searxng')})`
+            description = `Local-first auto: SearXNG (SEARXNG_BASE_URL) first; hosted fallbacks: Tavily, Brave, Ollama Cloud`
           } else if (p === 'searxng') {
-            description = `url: ${providerStatus(p)}`
+            description = `local/self-hosted, url: ${providerStatus(p)}`
           } else {
-            description = `key: ${providerStatus(p)}`
+            description = `hosted fallback, key: ${providerStatus(p)}`
           }
           return { value: p, label: p, description }
         })
@@ -95,11 +95,16 @@ export function registerSearchProviderCommand(pi: ExtensionAPI): void {
       }
 
       setSearchProviderPreference(chosen)
-      const effective = resolveSearchProvider()
+      const resolution = resolveSearchProviderDetails()
       const isAnthropic = ctx.model?.provider === 'anthropic'
       const nativeNote = isAnthropic ? '\nNote: Native Anthropic web search is also active (automatic, no API key needed).' : ''
+      const resolutionNote = resolution.notice
+        ? ` ${resolution.notice}`
+        : resolution.setupGuidance
+          ? ` ${resolution.setupGuidance}`
+          : ''
       ctx.ui.notify(
-        `Search provider set to ${chosen}. Effective provider: ${effective ?? 'none (no API keys)'}${nativeNote}`,
+        `Search provider set to ${chosen}. Effective provider: ${resolution.provider ?? 'none'}${resolutionNote}${nativeNote}`,
         'info',
       )
     },
