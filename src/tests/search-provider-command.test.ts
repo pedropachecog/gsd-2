@@ -12,11 +12,23 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 // ─── Helpers (reused from provider.test.ts pattern) ────────────────────────
+
+const ORIGINAL_GSD_HOME = process.env.GSD_HOME
+const TEST_GSD_HOME = mkdtempSync(join(tmpdir(), 'gsd-cmd-home-'))
+mkdirSync(join(TEST_GSD_HOME, 'agent'), { recursive: true })
+// Sets temporary GSD_HOME before dynamically importing command/provider modules.
+process.env.GSD_HOME = TEST_GSD_HOME
+
+test.after(() => {
+  if (ORIGINAL_GSD_HOME === undefined) delete process.env.GSD_HOME
+  else process.env.GSD_HOME = ORIGINAL_GSD_HOME
+  rmSync(TEST_GSD_HOME, { recursive: true, force: true })
+})
 
 function withEnv(
   vars: Record<string, string | undefined>,
@@ -225,6 +237,14 @@ test('direct arg "auto" sets preference and notifies', async () => {
   }
 })
 
+test('command description contains auto is local-first', async () => {
+  const cmd = await loadCommand()
+  assert.equal(
+    cmd.description,
+    'Switch search provider (auto is local-first: SearXNG via SEARXNG_BASE_URL, then hosted Tavily, Brave, or Ollama Cloud fallbacks)',
+  )
+})
+
 // ═══════════════════════════════════════════════════════════════════════════
 // 5. No arg — shows select UI, user picks one
 // ═══════════════════════════════════════════════════════════════════════════
@@ -233,7 +253,7 @@ test('no arg shows select UI with 4 providers plus auto, user picks brave', asyn
   const cmd = await loadCommand()
 
   await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
-    const ctx = makeMockCtx('brave (key: ✓)')
+    const ctx = makeMockCtx('brave (hosted fallback, key: ✓)')
     await cmd.handler('', ctx)
 
     // Select UI shown
@@ -241,10 +261,10 @@ test('no arg shows select UI with 4 providers plus auto, user picks brave', asyn
     assert.equal(ctx.ui.selectCalls[0].options.length, 5)
 
     // Options show key status
-    assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(key: ✓\)/)
-    assert.match(ctx.ui.selectCalls[0].options[1], /brave \(key: ✓\)/)
-    assert.match(ctx.ui.selectCalls[0].options[2], /ollama \(key:/)
-    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(url: ✓\)/)
+    assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(hosted fallback, key: ✓\)/)
+    assert.match(ctx.ui.selectCalls[0].options[1], /brave \(hosted fallback, key: ✓\)/)
+    assert.match(ctx.ui.selectCalls[0].options[2], /ollama \(hosted fallback, key:/)
+    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(local\/self-hosted, url: ✓\)/)
     assert.equal(ctx.ui.selectCalls[0].options[4], 'auto')
 
     // Title shows current preference
@@ -317,6 +337,14 @@ test('tab completion returns all 5 options when prefix is empty', async () => {
 
     const values = items!.map((i: any) => i.value)
     assert.deepEqual(values, ['tavily', 'brave', 'ollama', 'searxng', 'auto'])
+    assert.equal(
+      items!.find((i: any) => i.value === 'auto')?.description,
+      'Local-first auto: SearXNG (SEARXNG_BASE_URL) first; hosted fallbacks: Tavily, Brave, Ollama Cloud',
+    )
+    assert.match(items!.find((i: any) => i.value === 'tavily')?.description, /hosted fallback/)
+    assert.match(items!.find((i: any) => i.value === 'brave')?.description, /hosted fallback/)
+    assert.match(items!.find((i: any) => i.value === 'ollama')?.description, /hosted fallback/)
+    assert.match(items!.find((i: any) => i.value === 'searxng')?.description, /local\/self-hosted/)
 
     // Each item has label and description
     assert.ok(items!.every((i: any) => i.label), 'every item should have a label')
@@ -354,18 +382,34 @@ test('tab completion filters by prefix: "se" returns only searxng', async () => 
 // 10. Notify message includes effective provider from resolveSearchProvider()
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('notify message shows effective provider (fallback case)', async () => {
+test('notify message shows hosted fallback notice when selected provider uses SearXNG', async () => {
   const cmd = await loadCommand()
 
-  // Set to brave but only tavily key exists → effective = tavily (fallback)
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
+  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
     const ctx = makeMockCtx()
     await cmd.handler('brave', ctx)
 
     assert.equal(ctx.ui.notifyCalls.length, 1)
-    // Set to brave but effective is tavily (fallback)
     assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to brave/)
-    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/)
+    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: searxng/)
+    assert.match(ctx.ui.notifyCalls[0].message, /Selected Brave is unavailable because BRAVE_API_KEY is not set; using SearXNG from SEARXNG_BASE_URL\./)
+  })
+})
+
+test('notify message shows explicit SearXNG setup guidance and effective none', async () => {
+  const cmd = await loadCommand()
+
+  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: 'ollama-test', SEARXNG_BASE_URL: undefined }, async () => {
+    const ctx = makeMockCtx()
+    await cmd.handler('searxng', ctx)
+
+    assert.equal(ctx.ui.notifyCalls.length, 1)
+    assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to searxng/)
+    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: none/)
+    assert.match(ctx.ui.notifyCalls[0].message, /SearXNG is selected but SEARXNG_BASE_URL is not set/)
+    assert.doesNotMatch(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/)
+    assert.doesNotMatch(ctx.ui.notifyCalls[0].message, /Effective provider: brave/)
+    assert.doesNotMatch(ctx.ui.notifyCalls[0].message, /Effective provider: ollama/)
   })
 })
 
@@ -397,9 +441,9 @@ test('select options show provider unavailability with ✗', async () => {
     await cmd.handler('', ctx)
 
     assert.equal(ctx.ui.selectCalls.length, 1)
-    assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(key: ✗\)/)
-    assert.match(ctx.ui.selectCalls[0].options[1], /brave \(key: ✗\)/)
-    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(url: ✗\)/)
+    assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(hosted fallback, key: ✗\)/)
+    assert.match(ctx.ui.selectCalls[0].options[1], /brave \(hosted fallback, key: ✗\)/)
+    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(local\/self-hosted, url: ✗\)/)
   })
 })
 
