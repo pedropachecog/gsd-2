@@ -358,12 +358,12 @@ Source: current SearXNG search execution; preserve provider-provided answer/info
 
 All claims in this research were verified against local source, local command output, official docs, Context7 CLI output, or npm registry output; no `[ASSUMED]` claims are intentionally included. [VERIFIED: source audit 2026-05-13]
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Should fallback reason become a new exported resolver API?**
    - What we know: `resolveSearchProvider()` returns only a provider or `null`, while D-05 through D-07 require telling the user when an explicit hosted choice falls back to SearXNG. [VERIFIED: src/resources/extensions/search-the-web/provider.ts:99-168] [VERIFIED: .planning/phases/02-searxng-first-search/02-CONTEXT.md]
-   - What's unclear: Whether the notice should be implemented only in `/search-provider` by comparing chosen/effective state, or via a small new helper such as `resolveSearchProviderDetails()`. [VERIFIED: src/resources/extensions/search-the-web/command-search-provider.ts:97-104]
-   - Recommendation: Prefer command-local comparison first; add a helper only if both command and tool result/status need the same fallback-reason text. [VERIFIED: docs/fork/UPSTREAM_MERGE_STRATEGY.md]
+   - Resolution: Use a small exported helper, `resolveSearchProviderDetails()`, returning the effective provider plus optional `notice` and `setupGuidance`. Plan 02-01 requires this because both `/search-provider` notifications/status and `search-the-web` no-provider/setup guidance need the same D-05 through D-08 fallback and explicit-SearXNG failure text.
+   - Decision: `resolveSearchProvider()` remains a compatibility wrapper returning `resolveSearchProviderDetails(overridePreference).provider`; implementation stays inside `provider.ts` to avoid duplicating resolver comparisons in command or tool code. [VERIFIED: .planning/phases/02-searxng-first-search/02-01-PLAN.md]
 
 ## Environment Availability
 
