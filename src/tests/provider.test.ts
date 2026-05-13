@@ -12,43 +12,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function withEnv(
-  vars: Record<string, string | undefined>,
-  fn: () => void | Promise<void>,
-): void | Promise<void> {
-  const originals: Record<string, string | undefined> = {}
-  for (const key of Object.keys(vars)) {
-    originals[key] = process.env[key]
-    if (vars[key] === undefined) {
-      delete process.env[key]
-    } else {
-      process.env[key] = vars[key]
-    }
-  }
-  const restore = () => {
-    for (const key of Object.keys(originals)) {
-      if (originals[key] === undefined) {
-        delete process.env[key]
-      } else {
-        process.env[key] = originals[key]
-      }
-    }
-  }
-
-  try {
-    const result = fn()
-    if (result && typeof (result as Promise<void>).then === 'function') {
-      return (result as Promise<void>).finally(restore)
-    }
-    restore()
-  } catch (error) {
-    restore()
-    throw error
-  }
-}
+import { withSearchEnv } from './search-env-test-helpers.ts'
 
 function makeTmpAuth(data: Record<string, unknown> = {}): { authPath: string; cleanup: () => void } {
   const tmp = mkdtempSync(join(tmpdir(), 'gsd-provider-test-'))
@@ -71,13 +35,13 @@ function withCwd<T>(cwd: string, fn: () => T): T {
 // 1. resolveSearchProvider — 8 scenarios
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('resolveSearchProvider returns tavily when only TAVILY_API_KEY is set', async () => {
+test('resolveSearchProvider returns tavily when only TAVILY_API_KEY is set and no SearXNG configured', async () => {
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
   const { authPath, cleanup } = makeTmpAuth()
   try {
-    withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, () => {
+    withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
       // Override preference read to use our temp auth (auto)
       const result = resolveSearchProvider('auto')
       assert.equal(result, 'tavily')
@@ -87,11 +51,11 @@ test('resolveSearchProvider returns tavily when only TAVILY_API_KEY is set', asy
   }
 })
 
-test('resolveSearchProvider returns brave when only BRAVE_API_KEY is set', async () => {
+test('resolveSearchProvider returns brave when only BRAVE_API_KEY is set and no SearXNG configured', async () => {
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: 'BSA-test' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
     const result = resolveSearchProvider('auto')
     assert.equal(result, 'brave')
   })
@@ -101,17 +65,17 @@ test('resolveSearchProvider returns searxng when only SEARXNG_BASE_URL is set', 
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
     const result = resolveSearchProvider('auto')
     assert.equal(result, 'searxng')
   })
 })
 
-test('resolveSearchProvider returns tavily when both keys set and preference is auto', async () => {
+test('resolveSearchProvider returns tavily when both hosted keys are set, preference is auto, and no SearXNG configured', async () => {
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
     const result = resolveSearchProvider('auto')
     assert.equal(result, 'tavily')
   })
@@ -121,7 +85,7 @@ test('resolveSearchProvider returns tavily when both keys set and preference is 
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, () => {
     const result = resolveSearchProvider('tavily')
     assert.equal(result, 'tavily')
   })
@@ -131,7 +95,7 @@ test('resolveSearchProvider returns brave when both keys set and preference is b
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
     const result = resolveSearchProvider('brave')
     assert.equal(result, 'brave')
   })
@@ -141,7 +105,7 @@ test('explicit hosted providers win when credentialed and SearXNG is configured'
   const { resolveSearchProvider, resolveSearchProviderDetails } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv(
+  withSearchEnv(
     {
       TAVILY_API_KEY: 'tvly-test',
       BRAVE_API_KEY: 'BSA-test',
@@ -165,7 +129,7 @@ test('explicit hosted providers fall back to SearXNG with unavailable notice whe
     '../resources/extensions/search-the-web/provider.ts'
   )
 
-  withEnv(
+  withSearchEnv(
     {
       TAVILY_API_KEY: undefined,
       BRAVE_API_KEY: 'BSA-test',
@@ -181,7 +145,7 @@ test('explicit hosted providers fall back to SearXNG with unavailable notice whe
     },
   )
 
-  withEnv(
+  withSearchEnv(
     {
       TAVILY_API_KEY: 'tvly-test',
       BRAVE_API_KEY: undefined,
@@ -197,7 +161,7 @@ test('explicit hosted providers fall back to SearXNG with unavailable notice whe
     },
   )
 
-  withEnv(
+  withSearchEnv(
     {
       TAVILY_API_KEY: 'tvly-test',
       BRAVE_API_KEY: 'BSA-test',
@@ -218,7 +182,7 @@ test('explicit SearXNG without SEARXNG_BASE_URL returns setup guidance and no ho
   const { resolveSearchProvider, resolveSearchProviderDetails } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv(
+  withSearchEnv(
     {
       TAVILY_API_KEY: 'tvly-test',
       BRAVE_API_KEY: 'BSA-test',
@@ -245,7 +209,7 @@ test('preferences.md explicit hosted provider remains selected over env-based au
     mkdirSync(join(tmp, '.gsd'), { recursive: true })
     writeFileSync(join(tmp, '.gsd', 'preferences.md'), '---\nsearch_provider: brave\n---\n')
 
-    withEnv(
+    withSearchEnv(
       {
         TAVILY_API_KEY: 'tvly-test',
         BRAVE_API_KEY: 'BSA-test',
@@ -261,11 +225,11 @@ test('preferences.md explicit hosted provider remains selected over env-based au
   }
 })
 
-test('auto prefers SearXNG when SEARXNG_BASE_URL is configured with hosted keys', async () => {
+test('auto prefers SearXNG when SearXNG configured with hosted keys', async () => {
   const { resolveSearchProvider, resolveSearchProviderDetails } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv(
+  withSearchEnv(
     {
       TAVILY_API_KEY: 'tvly-test',
       BRAVE_API_KEY: 'BSA-test',
@@ -286,7 +250,7 @@ test('resolveSearchProvider returns searxng when preference is searxng and base 
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
     const result = resolveSearchProvider('searxng')
     assert.equal(result, 'searxng')
   })
@@ -296,7 +260,7 @@ test('resolveSearchProvider returns null when neither key is set', async () => {
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
     const result = resolveSearchProvider('auto')
     assert.equal(result, null)
   })
@@ -306,7 +270,7 @@ test('resolveSearchProvider treats invalid preference as auto', async () => {
   const { resolveSearchProvider } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
     const result = resolveSearchProvider('google')
     assert.equal(result, 'tavily', 'invalid preference falls back to auto → tavily first')
   })
@@ -317,12 +281,12 @@ test('resolveSearchProvider falls back to other provider when preferred key miss
     '../resources/extensions/search-the-web/provider.ts'
   )
   // Prefer tavily but only brave key exists → falls back to brave
-  withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: 'BSA-test' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
     const result = resolveSearchProvider('tavily')
     assert.equal(result, 'brave', 'falls back to brave when tavily preferred but key missing')
   })
   // Prefer brave but only tavily key exists → falls back to tavily
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
     const result = resolveSearchProvider('brave')
     assert.equal(result, 'tavily', 'falls back to tavily when brave preferred but key missing')
   })
@@ -406,10 +370,10 @@ test('getTavilyApiKey reads from process.env.TAVILY_API_KEY', async () => {
   const { getTavilyApiKey } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ TAVILY_API_KEY: 'tvly-test-key' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test-key' }, () => {
     assert.equal(getTavilyApiKey(), 'tvly-test-key')
   })
-  withEnv({ TAVILY_API_KEY: undefined }, () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined }, () => {
     assert.equal(getTavilyApiKey(), '')
   })
 })
@@ -418,10 +382,10 @@ test('getBraveApiKey reads from process.env.BRAVE_API_KEY', async () => {
   const { getBraveApiKey } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ BRAVE_API_KEY: 'BSA-test-key' }, () => {
+  withSearchEnv({ BRAVE_API_KEY: 'BSA-test-key' }, () => {
     assert.equal(getBraveApiKey(), 'BSA-test-key')
   })
-  withEnv({ BRAVE_API_KEY: undefined }, () => {
+  withSearchEnv({ BRAVE_API_KEY: undefined }, () => {
     assert.equal(getBraveApiKey(), '')
   })
 })
@@ -430,10 +394,10 @@ test('getSearxngBaseUrl reads from process.env.SEARXNG_BASE_URL', async () => {
   const { getSearxngBaseUrl } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
-  withEnv({ SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+  withSearchEnv({ SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
     assert.equal(getSearxngBaseUrl(), 'http://localhost:8086')
   })
-  withEnv({ SEARXNG_BASE_URL: undefined }, () => {
+  withSearchEnv({ SEARXNG_BASE_URL: undefined }, () => {
     assert.equal(getSearxngBaseUrl(), '')
   })
 })
