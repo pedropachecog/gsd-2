@@ -13,6 +13,9 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { resolveSearchProvider } from "../resources/extensions/search-the-web/provider.ts";
 import { normalizeQuery } from "../resources/extensions/search-the-web/url-utils.ts";
@@ -77,6 +80,43 @@ function mockFetch(responseBody: unknown, status = 200) {
 
   const restore = () => { globalThis.fetch = originalFetch; };
   return { captured, restore };
+}
+
+function createMockPI() {
+  const toolsByName = new Map<string, any>();
+
+  return {
+    registerCommand(_name: string, _command: unknown) {},
+    registerTool(tool: any) {
+      if (typeof tool?.name === "string") {
+        toolsByName.set(tool.name, tool);
+      }
+    },
+    getRegisteredTool(name = "search-the-web") {
+      return toolsByName.get(name);
+    },
+    writeTempFile: async (_content: string, _opts?: unknown) => "/tmp/search-out.txt",
+  };
+}
+
+function withCwd<T>(cwd: string, fn: () => T | Promise<T>): T | Promise<T> {
+  const previous = process.cwd();
+  process.chdir(cwd);
+  const restore = () => {
+    process.chdir(previous);
+  };
+
+  try {
+    const result = fn();
+    if (result && typeof (result as Promise<T>).then === "function") {
+      return (result as Promise<T>).finally(restore);
+    }
+    restore();
+    return result;
+  } catch (error) {
+    restore();
+    throw error;
+  }
 }
 
 // =============================================================================
@@ -181,6 +221,61 @@ test("resolveSearchProvider returns 'brave' when only BRAVE_API_KEY is set", () 
   }
 });
 
+test("explicit Tavily with TAVILY_API_KEY and SEARXNG_BASE_URL still uses hosted Tavily", async () => {
+  const origTavily = process.env.TAVILY_API_KEY;
+  const origBrave = process.env.BRAVE_API_KEY;
+  const origOllama = process.env.OLLAMA_API_KEY;
+  const origSearxng = process.env.SEARXNG_BASE_URL;
+  const tmp = mkdtempSync(join(tmpdir(), "gsd-tavily-explicit-"));
+  mkdirSync(join(tmp, ".gsd"), { recursive: true });
+  writeFileSync(join(tmp, ".gsd", "preferences.md"), "---\nsearch_provider: tavily\n---\n");
+
+  process.env.TAVILY_API_KEY = "tvly-test-key";
+  delete process.env.BRAVE_API_KEY;
+  delete process.env.OLLAMA_API_KEY;
+  process.env.SEARXNG_BASE_URL = "http://localhost:8086";
+
+  const { captured, restore } = mockFetch(makeTavilyResponse());
+
+  try {
+    await withCwd(tmp, async () => {
+      const { registerSearchTool } = await import("../resources/extensions/search-the-web/tool-search.ts");
+      const pi = createMockPI();
+      registerSearchTool(pi as any);
+      const tool = pi.getRegisteredTool();
+      assert.ok(tool, "search tool should be registered");
+
+      const result = await tool.execute(
+        "call-explicit-tavily-with-searxng",
+        {
+          query: "typescript release notes",
+          freshness: "week",
+        },
+        new AbortController().signal,
+        () => {},
+        { ui: { notify() {} } },
+      );
+
+      assert.equal(result.isError, undefined);
+      assert.equal(result.details.provider, "tavily");
+      assert.equal(captured.url, "https://api.tavily.com/search");
+      assert.notEqual(captured.url, "http://localhost:8086/search");
+      assert.equal(captured.method, "POST");
+    });
+  } finally {
+    restore();
+    rmSync(tmp, { recursive: true, force: true });
+    if (origTavily !== undefined) process.env.TAVILY_API_KEY = origTavily;
+    else delete process.env.TAVILY_API_KEY;
+    if (origBrave !== undefined) process.env.BRAVE_API_KEY = origBrave;
+    else delete process.env.BRAVE_API_KEY;
+    if (origOllama !== undefined) process.env.OLLAMA_API_KEY = origOllama;
+    else delete process.env.OLLAMA_API_KEY;
+    if (origSearxng !== undefined) process.env.SEARXNG_BASE_URL = origSearxng;
+    else delete process.env.SEARXNG_BASE_URL;
+  }
+});
+
 test("resolveSearchProvider returns null when neither key is set", () => {
   const origTavily = process.env.TAVILY_API_KEY;
   const origBrave = process.env.BRAVE_API_KEY;
@@ -234,11 +329,12 @@ test("cache keys with same query, same freshness, different providers are distin
 
 test("no-key error message contains both TAVILY_API_KEY and BRAVE_API_KEY", () => {
   // The error message is hardcoded in execute(), so we test the string directly
-  const errorMessage = "Web search unavailable: No search API key is set. Use secure_env_collect to set TAVILY_API_KEY or BRAVE_API_KEY.";
+  const errorMessage = "Web search unavailable: No search provider is configured. Set SEARXNG_BASE_URL for local/self-hosted SearXNG first, or configure hosted fallback keys TAVILY_API_KEY, BRAVE_API_KEY, or OLLAMA_API_KEY.";
 
+  assert.ok(errorMessage.includes("SEARXNG_BASE_URL"), "Error must name SEARXNG_BASE_URL first");
   assert.ok(errorMessage.includes("TAVILY_API_KEY"), "Error must name TAVILY_API_KEY");
   assert.ok(errorMessage.includes("BRAVE_API_KEY"), "Error must name BRAVE_API_KEY");
-  assert.ok(errorMessage.includes("secure_env_collect"), "Error must mention secure_env_collect");
+  assert.ok(errorMessage.includes("OLLAMA_API_KEY"), "Error must name OLLAMA_API_KEY");
 });
 
 // =============================================================================
