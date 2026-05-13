@@ -24,10 +24,10 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 - ✓ Prior generated roadmap is invalidated and archived outside active planning — validated in Phase 1: Local-First Fork Baseline
 - ✓ Local-first fork policy and authoritative fork docs exist — validated in Phase 1: Local-First Fork Baseline
 - ✓ Paid/API-key/cloud dependency inventory exists with replacement classifications — validated in Phase 1: Local-First Fork Baseline
+- ✓ SearXNG is the preferred self-hosted web search path when configured, with hosted provider compatibility preserved — validated in Phase 2: SearXNG-First Search
 
 ### Active
 
-- [ ] Make SearXNG the preferred self-hosted web search path when configured.
 - [ ] Add Neuledge Context support as the local-first documentation backend and keep Context7 as optional hosted compatibility.
 - [ ] Add self-hosted Jina Reader/page extraction support and make hosted page extraction opt-in.
 - [ ] Replace Brave LLM Context dependence with a local composition path: search provider -> page extraction -> local ranking/budgeting.
@@ -48,7 +48,7 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 
 ## Current State
 
-Phase 1 complete — the fork baseline is documented through authoritative policy, cloud dependency inventory, upstream merge strategy, and invalid-roadmap archive docs. Phase 2 is next: SearXNG-first search behavior.
+Phase 2 complete — web search now prefers configured SearXNG in auto mode, preserves explicit hosted provider choices, documents the fork delta, and has clean plus ambient SearXNG focused test coverage. Phase 3 is next: local search-and-read behavior.
 
 ## Authoritative Fork Docs
 
@@ -96,7 +96,8 @@ Known paid/cloud surfaces to audit include Tavily, Brave Search, Brave LLM Conte
 |----------|-----------|---------|
 | Invalidate the previous roadmap | It was generated before the user clarified the fork direction. | ✓ Replaced by v0.2 planning |
 | Make local-first the fork identity | The fork exists to reduce dependence on paid APIs and hosted services. | ✓ Policy established in Phase 1; implementation pending |
-| Keep hosted providers as optional fallbacks | Some users may still want Brave, Tavily, Context7, hosted Jina, or hosted LLMs. | — Pending implementation |
+| Keep hosted providers as optional fallbacks | Some users may still want Brave, Tavily, Context7, hosted Jina, or hosted LLMs. | ✓ Search providers verified in Phase 2; other providers pending |
+| Prefer configured SearXNG in search auto mode | A configured self-hosted search service should win over hosted search defaults. | ✓ Validated in Phase 2 |
 | Keep voice out of scope | User explicitly said not to touch voice now. | ✓ Boundary set |
 | Favor small adapters over rewrites | This keeps upstream merges and review manageable. | ✓ Merge discipline documented in Phase 1; implementation pending |
 
@@ -118,4 +119,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current implementation state.
 
 ---
-*Last updated: 2026-05-12 after Phase 1 completion*
+*Last updated: 2026-05-13 after Phase 2 completion*
