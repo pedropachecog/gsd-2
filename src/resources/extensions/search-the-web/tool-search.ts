@@ -658,6 +658,21 @@ export function registerSearchTool(pi: ExtensionAPI) {
         return { content: [{ type: "text", text: content }], details };
       } catch (error) {
         const classified = classifyError(error);
+        if (provider === "searxng") {
+          const searxngGuidance = "SearXNG search failed. Check SEARXNG_BASE_URL, confirm the instance is reachable, and ensure JSON output is enabled for /search?format=json. Hosted providers are not used when SearXNG is selected or preferred.";
+          return {
+            content: [{ type: "text", text: searxngGuidance }],
+            details: {
+              errorKind: classified.kind,
+              error: classified.message,
+              retryAfterMs: classified.retryAfterMs,
+              query: params.query,
+              provider,
+            } satisfies Partial<SearchDetails>,
+            isError: true,
+          };
+        }
+
         return {
           content: [{ type: "text", text: `Search failed: ${classified.message}` }],
           details: {
