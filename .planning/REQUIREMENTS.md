@@ -14,10 +14,10 @@
 
 ### Local Search
 
-- [ ] **SRCH-01**: SearXNG is documented and tested as the preferred self-hosted search provider when `SEARXNG_BASE_URL` is configured.
-- [ ] **SRCH-02**: Search provider auto-selection follows local-first policy without preventing explicit Tavily, Brave, or Ollama Cloud selection.
-- [ ] **SRCH-03**: `search-the-web` routes SearXNG queries through the JSON endpoint with supported freshness and domain behavior.
-- [ ] **SRCH-04**: Search provider UI/commands describe SearXNG as the local-first option, not an afterthought.
+- [x] **SRCH-01**: SearXNG is documented and tested as the preferred self-hosted search provider when `SEARXNG_BASE_URL` is configured.
+- [x] **SRCH-02**: Search provider auto-selection follows local-first policy without preventing explicit Tavily, Brave, or Ollama Cloud selection.
+- [x] **SRCH-03**: `search-the-web` routes SearXNG queries through the JSON endpoint with supported freshness and domain behavior.
+- [x] **SRCH-04**: Search provider UI/commands describe SearXNG as the local-first option, not an afterthought.
 
 ### Local Search-And-Read
 
@@ -91,10 +91,10 @@ Phase 1 maps fork-direction requirements to dedicated docs instead of duplicatin
 | FORK-02 | Phase 1 | Pending |
 | FORK-03 | Phase 1 | Pending |
 | FORK-04 | Phase 1 | Pending |
-| SRCH-01 | Phase 2 | Pending |
-| SRCH-02 | Phase 2 | Pending |
-| SRCH-03 | Phase 2 | Pending |
-| SRCH-04 | Phase 2 | Pending |
+| SRCH-01 | Phase 2 | Complete |
+| SRCH-02 | Phase 2 | Complete |
+| SRCH-03 | Phase 2 | Complete |
+| SRCH-04 | Phase 2 | Complete |
 | READ-01 | Phase 3 | Pending |
 | READ-02 | Phase 3 | Pending |
 | READ-03 | Phase 3 | Pending |
