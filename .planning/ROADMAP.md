@@ -14,7 +14,7 @@ The implementation order starts with policy and inventory, then replaces the mos
 - Each phase should be planned with `$gsd-plan-phase` before execution.
 
 - [x] **Phase 1: Local-First Fork Baseline** - Replace the invalid roadmap with explicit fork policy, cloud dependency inventory, and upstream-merge rules. Completed 2026-05-12.
-- [ ] **Phase 2: SearXNG-First Search** - Make SearXNG the preferred self-hosted search path while preserving explicit hosted provider choices.
+- [x] **Phase 2: SearXNG-First Search** - Make SearXNG the preferred self-hosted search path while preserving explicit hosted provider choices. Completed 2026-05-13.
 - [ ] **Phase 3: Local Search-And-Read** - Replace Brave LLM Context dependence with SearXNG plus page extraction and local budgeting.
 - [ ] **Phase 4: Neuledge Documentation Context** - Add Neuledge Context as the preferred local docs backend while keeping Context7 optional.
 - [ ] **Phase 5: Self-Hosted Page Extraction** - Support self-hosted Jina Reader and direct local extraction before hosted Jina/Ollama Cloud fetch.
@@ -148,7 +148,7 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Local-First Fork Baseline | 2/2 | Complete | 2026-05-12 |
-| 2. SearXNG-First Search | 2/3 | Gaps planned | - |
+| 2. SearXNG-First Search | 3/3 | Complete | 2026-05-13 |
 | 3. Local Search-And-Read | 0/2 | Not started | - |
 | 4. Neuledge Documentation Context | 0/3 | Not started | - |
 | 5. Self-Hosted Page Extraction | 0/3 | Not started | - |
