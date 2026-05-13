@@ -21,6 +21,7 @@ import { resolveSearchProvider } from "../resources/extensions/search-the-web/pr
 import { normalizeQuery } from "../resources/extensions/search-the-web/url-utils.ts";
 import { mapFreshnessToTavily } from "../resources/extensions/search-the-web/tavily.ts";
 import { normalizeHeaders, parseJsonBody } from "./fetch-test-helpers.ts";
+import { withSearchEnv } from "./search-env-test-helpers.ts";
 
 // =============================================================================
 // Helpers for mocking global fetch
@@ -185,60 +186,29 @@ test("executeTavilySearch sends POST to Tavily API and produces CachedSearchResu
 // Test: Provider branching — resolveSearchProvider returns correct provider
 // =============================================================================
 
-test("resolveSearchProvider returns 'tavily' when TAVILY_API_KEY is set and BRAVE_API_KEY is not", () => {
-  const origTavily = process.env.TAVILY_API_KEY;
-  const origBrave = process.env.BRAVE_API_KEY;
-
-  process.env.TAVILY_API_KEY = "tvly-test-key";
-  delete process.env.BRAVE_API_KEY;
-
-  try {
-    const provider = resolveSearchProvider();
+test("resolveSearchProvider returns 'tavily' with no SearXNG configured when TAVILY_API_KEY is set and BRAVE_API_KEY is not", () => {
+  withSearchEnv({ TAVILY_API_KEY: "tvly-test-key", BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
+    const provider = resolveSearchProvider("auto");
     assert.equal(provider, "tavily");
-  } finally {
-    if (origTavily !== undefined) process.env.TAVILY_API_KEY = origTavily;
-    else delete process.env.TAVILY_API_KEY;
-    if (origBrave !== undefined) process.env.BRAVE_API_KEY = origBrave;
-    else delete process.env.BRAVE_API_KEY;
-  }
+  });
 });
 
-test("resolveSearchProvider returns 'brave' when only BRAVE_API_KEY is set", () => {
-  const origTavily = process.env.TAVILY_API_KEY;
-  const origBrave = process.env.BRAVE_API_KEY;
-
-  delete process.env.TAVILY_API_KEY;
-  process.env.BRAVE_API_KEY = "BSA-test-key";
-
-  try {
-    const provider = resolveSearchProvider();
+test("resolveSearchProvider returns 'brave' with no SearXNG configured when only BRAVE_API_KEY is set", () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: "BSA-test-key", OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
+    const provider = resolveSearchProvider("auto");
     assert.equal(provider, "brave");
-  } finally {
-    if (origTavily !== undefined) process.env.TAVILY_API_KEY = origTavily;
-    else delete process.env.TAVILY_API_KEY;
-    if (origBrave !== undefined) process.env.BRAVE_API_KEY = origBrave;
-    else delete process.env.BRAVE_API_KEY;
-  }
+  });
 });
 
 test("explicit Tavily with TAVILY_API_KEY and SEARXNG_BASE_URL still uses hosted Tavily", async () => {
-  const origTavily = process.env.TAVILY_API_KEY;
-  const origBrave = process.env.BRAVE_API_KEY;
-  const origOllama = process.env.OLLAMA_API_KEY;
-  const origSearxng = process.env.SEARXNG_BASE_URL;
   const tmp = mkdtempSync(join(tmpdir(), "gsd-tavily-explicit-"));
   mkdirSync(join(tmp, ".gsd"), { recursive: true });
   writeFileSync(join(tmp, ".gsd", "preferences.md"), "---\nsearch_provider: tavily\n---\n");
 
-  process.env.TAVILY_API_KEY = "tvly-test-key";
-  delete process.env.BRAVE_API_KEY;
-  delete process.env.OLLAMA_API_KEY;
-  process.env.SEARXNG_BASE_URL = "http://localhost:8086";
-
   const { captured, restore } = mockFetch(makeTavilyResponse());
 
   try {
-    await withCwd(tmp, async () => {
+    await withSearchEnv({ TAVILY_API_KEY: "tvly-test-key", BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: "http://localhost:8086" }, async () => withCwd(tmp, async () => {
       const { registerSearchTool } = await import("../resources/extensions/search-the-web/tool-search.ts");
       const pi = createMockPI();
       registerSearchTool(pi as any);
@@ -261,37 +231,18 @@ test("explicit Tavily with TAVILY_API_KEY and SEARXNG_BASE_URL still uses hosted
       assert.equal(captured.url, "https://api.tavily.com/search");
       assert.notEqual(captured.url, "http://localhost:8086/search");
       assert.equal(captured.method, "POST");
-    });
+    }));
   } finally {
     restore();
     rmSync(tmp, { recursive: true, force: true });
-    if (origTavily !== undefined) process.env.TAVILY_API_KEY = origTavily;
-    else delete process.env.TAVILY_API_KEY;
-    if (origBrave !== undefined) process.env.BRAVE_API_KEY = origBrave;
-    else delete process.env.BRAVE_API_KEY;
-    if (origOllama !== undefined) process.env.OLLAMA_API_KEY = origOllama;
-    else delete process.env.OLLAMA_API_KEY;
-    if (origSearxng !== undefined) process.env.SEARXNG_BASE_URL = origSearxng;
-    else delete process.env.SEARXNG_BASE_URL;
   }
 });
 
-test("resolveSearchProvider returns null when neither key is set", () => {
-  const origTavily = process.env.TAVILY_API_KEY;
-  const origBrave = process.env.BRAVE_API_KEY;
-
-  delete process.env.TAVILY_API_KEY;
-  delete process.env.BRAVE_API_KEY;
-
-  try {
-    const provider = resolveSearchProvider();
+test("resolveSearchProvider returns null with no SearXNG configured when neither key is set", () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
+    const provider = resolveSearchProvider("auto");
     assert.equal(provider, null);
-  } finally {
-    if (origTavily !== undefined) process.env.TAVILY_API_KEY = origTavily;
-    else delete process.env.BRAVE_API_KEY;
-    if (origBrave !== undefined) process.env.BRAVE_API_KEY = origBrave;
-    else delete process.env.BRAVE_API_KEY;
-  }
+  });
 });
 
 // =============================================================================

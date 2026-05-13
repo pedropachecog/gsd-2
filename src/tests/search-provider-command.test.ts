@@ -15,6 +15,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { withSearchEnv } from './search-env-test-helpers.ts'
 
 // ─── Helpers (reused from provider.test.ts pattern) ────────────────────────
 
@@ -29,41 +30,6 @@ test.after(() => {
   else process.env.GSD_HOME = ORIGINAL_GSD_HOME
   rmSync(TEST_GSD_HOME, { recursive: true, force: true })
 })
-
-function withEnv(
-  vars: Record<string, string | undefined>,
-  fn: () => void | Promise<void>,
-): void | Promise<void> {
-  const originals: Record<string, string | undefined> = {}
-  for (const key of Object.keys(vars)) {
-    originals[key] = process.env[key]
-    if (vars[key] === undefined) {
-      delete process.env[key]
-    } else {
-      process.env[key] = vars[key]
-    }
-  }
-  const restore = () => {
-    for (const key of Object.keys(originals)) {
-      if (originals[key] === undefined) {
-        delete process.env[key]
-      } else {
-        process.env[key] = originals[key]
-      }
-    }
-  }
-
-  try {
-    const result = fn()
-    if (result && typeof (result as Promise<void>).then === 'function') {
-      return (result as Promise<void>).finally(restore)
-    }
-    restore()
-  } catch (error) {
-    restore()
-    throw error
-  }
-}
 
 function makeTmpAuth(data: Record<string, unknown> = {}): { authPath: string; cleanup: () => void } {
   const tmp = mkdtempSync(join(tmpdir(), 'gsd-cmd-test-'))
@@ -147,7 +113,7 @@ test('direct arg "tavily" sets preference and notifies', async () => {
   const { authPath, cleanup } = makeTmpAuth()
 
   try {
-    await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
+    await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
       // Pre-set to auto so we can verify the change
       setSearchProviderPreference('auto', authPath)
 
@@ -176,7 +142,7 @@ test('direct arg "brave" sets preference and notifies', async () => {
   const { authPath, cleanup } = makeTmpAuth()
 
   try {
-    await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: 'BSA-test' }, async () => {
+    await withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: 'BSA-test' }, async () => {
       const ctx = makeMockCtx()
       await cmd.handler('brave', ctx)
 
@@ -199,7 +165,7 @@ test('direct arg "searxng" sets preference and notifies', async () => {
   const { authPath, cleanup } = makeTmpAuth()
 
   try {
-    await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
+    await withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
       const ctx = makeMockCtx()
       await cmd.handler('searxng', ctx)
 
@@ -217,19 +183,18 @@ test('direct arg "searxng" sets preference and notifies', async () => {
 // 4. Direct arg — auto
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('direct arg "auto" sets preference and notifies', async () => {
+test('direct arg "auto" uses Tavily when no SearXNG is configured and Tavily credential exists', async () => {
   const cmd = await loadCommand()
   const { authPath, cleanup } = makeTmpAuth()
 
   try {
-    await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, async () => {
+    await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
       const ctx = makeMockCtx()
       await cmd.handler('auto', ctx)
 
       assert.equal(ctx.ui.selectCalls.length, 0)
       assert.equal(ctx.ui.notifyCalls.length, 1)
       assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to auto/)
-      // auto with both keys → tavily
       assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/)
     })
   } finally {
@@ -252,7 +217,7 @@ test('command description contains auto is local-first', async () => {
 test('no arg shows select UI with 4 providers plus auto, user picks brave', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
     const ctx = makeMockCtx('brave (hosted fallback, key: ✓)')
     await cmd.handler('', ctx)
 
@@ -288,7 +253,7 @@ test('cancel (select returns undefined) produces no side effects', async () => {
   const { authPath, cleanup } = makeTmpAuth()
 
   try {
-    await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
+    await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
       setSearchProviderPreference('tavily', authPath)
 
       // selectReturn = undefined simulates Esc
@@ -312,7 +277,7 @@ test('cancel (select returns undefined) produces no side effects', async () => {
 test('invalid arg "google" falls back to interactive select', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
     const ctx = makeMockCtx('tavily (key: ✓)')
     await cmd.handler('google', ctx)
 
@@ -330,7 +295,7 @@ test('invalid arg "google" falls back to interactive select', async () => {
 test('tab completion returns all 5 options when prefix is empty', async () => {
   const cmd = await loadCommand()
 
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
     const items = cmd.getArgumentCompletions!('')
     assert.ok(items, 'completions should not be null')
     assert.equal(items!.length, 5)
@@ -359,7 +324,7 @@ test('tab completion returns all 5 options when prefix is empty', async () => {
 test('tab completion filters by prefix: "t" returns only tavily', async () => {
   const cmd = await loadCommand()
 
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, () => {
     const items = cmd.getArgumentCompletions!('t')
     assert.ok(items)
     assert.equal(items!.length, 1)
@@ -370,7 +335,7 @@ test('tab completion filters by prefix: "t" returns only tavily', async () => {
 test('tab completion filters by prefix: "se" returns only searxng', async () => {
   const cmd = await loadCommand()
 
-  withEnv({ SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+  withSearchEnv({ SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
     const items = cmd.getArgumentCompletions!('se')
     assert.ok(items)
     assert.equal(items!.length, 1)
@@ -385,7 +350,7 @@ test('tab completion filters by prefix: "se" returns only searxng', async () => 
 test('notify message shows hosted fallback notice when selected provider uses SearXNG', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
     const ctx = makeMockCtx()
     await cmd.handler('brave', ctx)
 
@@ -399,7 +364,7 @@ test('notify message shows hosted fallback notice when selected provider uses Se
 test('notify message shows explicit SearXNG setup guidance and effective none', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: 'ollama-test', SEARXNG_BASE_URL: undefined }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: 'ollama-test', SEARXNG_BASE_URL: undefined }, async () => {
     const ctx = makeMockCtx()
     await cmd.handler('searxng', ctx)
 
@@ -420,7 +385,7 @@ test('notify message shows explicit SearXNG setup guidance and effective none', 
 test('notify message shows "none" when no API keys available', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
     const ctx = makeMockCtx()
     await cmd.handler('auto', ctx)
 
@@ -436,7 +401,7 @@ test('notify message shows "none" when no API keys available', async () => {
 test('select options show provider unavailability with ✗', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
     const ctx = makeMockCtx('auto')
     await cmd.handler('', ctx)
 
