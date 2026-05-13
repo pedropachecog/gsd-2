@@ -50,11 +50,12 @@ Plans:
   2. Explicit Tavily, Brave, or Ollama Cloud selection still works.
   3. Search command/status text reflects local-first search.
   4. SearXNG behavior remains covered by focused tests.
-**Plans**: 2 plans
+**Plans**: 3 plans
 
 Plans:
 - [x] 02-01: Update provider resolution and search-provider command language.
 - [x] 02-02: Verify SearXNG search routing, freshness, domain behavior, and tests.
+- [ ] 02-03: Close ambient SearXNG test-environment gap.
 
 ### Phase 3: Local Search-And-Read
 **Goal**: High-context web reading works without Brave LLM Context or other paid hosted context APIs.
@@ -147,7 +148,7 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Local-First Fork Baseline | 2/2 | Complete | 2026-05-12 |
-| 2. SearXNG-First Search | 0/2 | Not started | - |
+| 2. SearXNG-First Search | 2/3 | Gaps planned | - |
 | 3. Local Search-And-Read | 0/2 | Not started | - |
 | 4. Neuledge Documentation Context | 0/3 | Not started | - |
 | 5. Self-Hosted Page Extraction | 0/3 | Not started | - |
