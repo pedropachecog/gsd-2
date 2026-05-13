@@ -23,6 +23,13 @@ const authFilePath = join(gsdHome, 'agent', 'auth.json')
 export type SearchProvider = 'tavily' | 'brave' | 'ollama' | 'searxng'
 export type SearchProviderPreference = SearchProvider | 'auto'
 
+export interface SearchProviderResolution {
+  preference: SearchProviderPreference
+  provider: SearchProvider | null
+  notice?: string
+  setupGuidance?: string
+}
+
 const VALID_PREFERENCES = new Set<string>(['tavily', 'brave', 'ollama', 'searxng', 'auto'])
 const PREFERENCE_KEY = 'search_provider'
 
@@ -83,20 +90,30 @@ export function setSearchProviderPreference(pref: SearchProviderPreference, auth
   auth.set(PREFERENCE_KEY, { type: 'api_key', key: pref })
 }
 
+function resolveEffectivePreference(overridePreference?: string): SearchProviderPreference {
+  if (overridePreference && VALID_PREFERENCES.has(overridePreference)) {
+    return overridePreference as SearchProviderPreference
+  }
+
+  // preferences.md takes priority over auth.json
+  const mdPref = resolveSearchProviderFromPreferences()
+  if (mdPref && mdPref !== 'auto' && mdPref !== 'native') {
+    return mdPref as SearchProviderPreference
+  }
+
+  if (overridePreference !== undefined && !VALID_PREFERENCES.has(overridePreference)) {
+    return 'auto'
+  }
+
+  return getSearchProviderPreference()
+}
+
 /**
- * Resolve which search provider to use based on available API keys and user preference.
- *
- * Logic:
- * 1. If an explicit override is given, use it — but only if that provider's key exists.
- *    If the key doesn't exist, fall through to the other provider.
- * 2. Otherwise, read the stored preference.
- * 3. If preference is 'auto': prefer Tavily, then Brave.
- * 4. If preference is a specific provider: use it if key exists, else fall back to the other.
- * 5. Return null if neither key is available — explicit signal for "no provider".
+ * Resolve which search provider to use with fallback notices and setup guidance.
  *
  * @param overridePreference — Optional override (e.g. from a tool parameter).
  */
-export function resolveSearchProvider(overridePreference?: string): SearchProvider | null {
+export function resolveSearchProviderDetails(overridePreference?: string): SearchProviderResolution {
   const tavilyKey = getTavilyApiKey()
   const braveKey = getBraveApiKey()
   const ollamaKey = getOllamaApiKey()
@@ -107,62 +124,76 @@ export function resolveSearchProvider(overridePreference?: string): SearchProvid
   const hasOllama = ollamaKey.length > 0
   const hasSearxng = searxngBaseUrl.length > 0
 
-  // Determine effective preference
-  let pref: SearchProviderPreference
-  if (overridePreference && VALID_PREFERENCES.has(overridePreference)) {
-    pref = overridePreference as SearchProviderPreference
-  } else {
-    // preferences.md takes priority over auth.json
-    const mdPref = resolveSearchProviderFromPreferences()
-    if (mdPref && mdPref !== 'auto' && mdPref !== 'native') {
-      pref = mdPref as SearchProviderPreference
-    } else if (overridePreference !== undefined && !VALID_PREFERENCES.has(overridePreference)) {
-      pref = 'auto'
-    } else {
-      pref = getSearchProviderPreference()
-    }
-  }
+  const pref = resolveEffectivePreference(overridePreference)
 
   // Resolve based on preference
   if (pref === 'auto') {
-    if (hasTavily) return 'tavily'
-    if (hasBrave) return 'brave'
-    if (hasOllama) return 'ollama'
-    if (hasSearxng) return 'searxng'
-    return null
+    if (hasSearxng) return { preference: pref, provider: 'searxng' }
+    if (hasTavily) return { preference: pref, provider: 'tavily' }
+    if (hasBrave) return { preference: pref, provider: 'brave' }
+    if (hasOllama) return { preference: pref, provider: 'ollama' }
+    return { preference: pref, provider: null }
   }
 
   if (pref === 'tavily') {
-    if (hasTavily) return 'tavily'
-    if (hasBrave) return 'brave'
-    if (hasOllama) return 'ollama'
-    if (hasSearxng) return 'searxng'
-    return null
+    if (hasTavily) return { preference: pref, provider: 'tavily' }
+    if (hasSearxng) {
+      return {
+        preference: pref,
+        provider: 'searxng',
+        notice: 'Selected Tavily is unavailable because TAVILY_API_KEY is not set; using SearXNG from SEARXNG_BASE_URL.',
+      }
+    }
+    if (hasBrave) return { preference: pref, provider: 'brave' }
+    if (hasOllama) return { preference: pref, provider: 'ollama' }
+    return { preference: pref, provider: null }
   }
 
   if (pref === 'brave') {
-    if (hasBrave) return 'brave'
-    if (hasTavily) return 'tavily'
-    if (hasOllama) return 'ollama'
-    if (hasSearxng) return 'searxng'
-    return null
+    if (hasBrave) return { preference: pref, provider: 'brave' }
+    if (hasSearxng) {
+      return {
+        preference: pref,
+        provider: 'searxng',
+        notice: 'Selected Brave is unavailable because BRAVE_API_KEY is not set; using SearXNG from SEARXNG_BASE_URL.',
+      }
+    }
+    if (hasTavily) return { preference: pref, provider: 'tavily' }
+    if (hasOllama) return { preference: pref, provider: 'ollama' }
+    return { preference: pref, provider: null }
   }
 
   if (pref === 'ollama') {
-    if (hasOllama) return 'ollama'
-    if (hasTavily) return 'tavily'
-    if (hasBrave) return 'brave'
-    if (hasSearxng) return 'searxng'
-    return null
+    if (hasOllama) return { preference: pref, provider: 'ollama' }
+    if (hasSearxng) {
+      return {
+        preference: pref,
+        provider: 'searxng',
+        notice: 'Selected Ollama Cloud is unavailable because OLLAMA_API_KEY is not set; using SearXNG from SEARXNG_BASE_URL.',
+      }
+    }
+    if (hasTavily) return { preference: pref, provider: 'tavily' }
+    if (hasBrave) return { preference: pref, provider: 'brave' }
+    return { preference: pref, provider: null }
   }
 
   if (pref === 'searxng') {
-    if (hasSearxng) return 'searxng'
-    if (hasTavily) return 'tavily'
-    if (hasBrave) return 'brave'
-    if (hasOllama) return 'ollama'
-    return null
+    if (hasSearxng) return { preference: pref, provider: 'searxng' }
+    return {
+      preference: pref,
+      provider: null,
+      setupGuidance: 'SearXNG is selected but SEARXNG_BASE_URL is not set. Set SEARXNG_BASE_URL to your local/self-hosted SearXNG base URL; hosted providers are not used for an explicit SearXNG selection.',
+    }
   }
 
-  return null
+  return { preference: pref, provider: null }
+}
+
+/**
+ * Resolve which search provider to use based on available API keys and user preference.
+ *
+ * @param overridePreference — Optional override (e.g. from a tool parameter).
+ */
+export function resolveSearchProvider(overridePreference?: string): SearchProvider | null {
+  return resolveSearchProviderDetails(overridePreference).provider
 }

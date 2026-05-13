@@ -327,11 +327,6 @@ test('resolveSearchProvider falls back to other provider when preferred key miss
     assert.equal(result, 'tavily', 'falls back to tavily when brave preferred but key missing')
   })
 
-  // Prefer searxng but only tavily key exists → falls back to tavily
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
-    const result = resolveSearchProvider('searxng')
-    assert.equal(result, 'tavily', 'falls back to tavily when searxng preferred but base URL missing')
-  })
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
