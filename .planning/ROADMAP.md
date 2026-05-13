@@ -53,7 +53,7 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 02-01: Update provider resolution and search-provider command language.
+- [x] 02-01: Update provider resolution and search-provider command language.
 - [ ] 02-02: Verify SearXNG search routing, freshness, domain behavior, and tests.
 
 ### Phase 3: Local Search-And-Read
