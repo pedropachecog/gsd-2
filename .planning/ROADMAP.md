@@ -54,7 +54,7 @@ Plans:
 
 Plans:
 - [x] 02-01: Update provider resolution and search-provider command language.
-- [ ] 02-02: Verify SearXNG search routing, freshness, domain behavior, and tests.
+- [x] 02-02: Verify SearXNG search routing, freshness, domain behavior, and tests.
 
 ### Phase 3: Local Search-And-Read
 **Goal**: High-context web reading works without Brave LLM Context or other paid hosted context APIs.
