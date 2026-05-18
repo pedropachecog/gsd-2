@@ -12,13 +12,16 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { budgetContent } from "../resources/extensions/search-the-web/tool-llm-context.ts";
 import { publishedDateToAge } from "../resources/extensions/search-the-web/tavily.ts";
 import type { TavilyResult } from "../resources/extensions/search-the-web/tavily.ts";
-import { resolveSearchProvider } from "../resources/extensions/search-the-web/provider.ts";
 import { normalizeQuery } from "../resources/extensions/search-the-web/url-utils.ts";
 import { normalizeHeaders, parseJsonBody } from "./fetch-test-helpers.ts";
+import { withSearchEnv } from "./search-env-test-helpers.ts";
 
 // =============================================================================
 // Helpers
@@ -90,6 +93,74 @@ function mockFetch(responseBody: unknown, status = 200) {
 
   const restore = () => { globalThis.fetch = originalFetch; };
   return { captured, restore };
+}
+
+function mockFetchHandler(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
+  const captured: Array<{ url: string; init?: RequestInit }> = [];
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    captured.push({ url, init });
+    return handler(url, init);
+  };
+
+  return {
+    captured,
+    restore() {
+      globalThis.fetch = originalFetch;
+    },
+  };
+}
+
+function createMockPI() {
+  const toolsByName = new Map<string, any>();
+
+  return {
+    registerTool(tool: any) {
+      if (typeof tool?.name === "string") {
+        toolsByName.set(tool.name, tool);
+      }
+    },
+    getRegisteredTool(name = "search_and_read") {
+      return toolsByName.get(name);
+    },
+    writeTempFile: async (_content: string, _opts?: unknown) => "/tmp/llm-context-out.txt",
+  };
+}
+
+function withCwd<T>(cwd: string, fn: () => T | Promise<T>): T | Promise<T> {
+  const previous = process.cwd();
+  process.chdir(cwd);
+  const restore = () => {
+    process.chdir(previous);
+  };
+
+  try {
+    const result = fn();
+    if (result && typeof (result as Promise<T>).then === "function") {
+      return (result as Promise<T>).finally(restore);
+    }
+    restore();
+    return result;
+  } catch (error) {
+    restore();
+    throw error;
+  }
+}
+
+async function withSearchProviderPreference<T>(
+  preference: "auto" | "tavily" | "brave" | "ollama" | "searxng",
+  fn: () => Promise<T>,
+): Promise<T> {
+  const tmp = mkdtempSync(join(tmpdir(), "gsd-llm-context-pref-"));
+  try {
+    mkdirSync(join(tmp, ".gsd"), { recursive: true });
+    writeFileSync(join(tmp, ".gsd", "preferences.md"), `---\nsearch_provider: ${preference}\n---\n`);
+    return await withCwd(tmp, fn);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 // =============================================================================
@@ -297,13 +368,313 @@ test("cache key with |p:tavily differs from |p:brave for same query", () => {
   assert.ok(tavilyKey.endsWith("|p:tavily"), "Tavily cache key ends with |p:tavily");
 });
 
-test("no-key error message mentions both TAVILY_API_KEY and BRAVE_API_KEY", () => {
-  // This mirrors the error string that will be returned when no provider is resolved
-  const errorMessage = "search_and_read unavailable: No search API key is set. Use secure_env_collect to set TAVILY_API_KEY or BRAVE_API_KEY.";
+test("search_and_read with no provider configured returns local-first setup guidance", async () => {
+  await withSearchEnv(
+    {
+      TAVILY_API_KEY: undefined,
+      BRAVE_API_KEY: undefined,
+      OLLAMA_API_KEY: undefined,
+      SEARXNG_BASE_URL: undefined,
+    },
+    async () => {
+      const { registerLLMContextTool } = await import("../resources/extensions/search-the-web/tool-llm-context.ts");
+      const pi = createMockPI();
+      registerLLMContextTool(pi as any);
+      const tool = pi.getRegisteredTool();
+      assert.ok(tool, "search_and_read tool should be registered");
 
-  assert.ok(errorMessage.includes("TAVILY_API_KEY"), "Error must mention TAVILY_API_KEY");
-  assert.ok(errorMessage.includes("BRAVE_API_KEY"), "Error must mention BRAVE_API_KEY");
-  assert.ok(errorMessage.includes("secure_env_collect"), "Error must mention secure_env_collect");
+      const result = await tool.execute(
+        "call-no-provider-guidance",
+        { query: "typescript handbook" },
+        new AbortController().signal,
+        () => {},
+        { ui: { notify() {} } },
+      );
+
+      assert.equal(result.isError, true);
+      const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+      assert.equal(
+        text,
+        "search_and_read unavailable: No search-and-read provider is configured. Set SEARXNG_BASE_URL for local/self-hosted SearXNG first, or explicitly configure hosted fallback keys TAVILY_API_KEY, BRAVE_API_KEY, or OLLAMA_API_KEY.",
+      );
+    },
+  );
+});
+
+test("search_and_read auto with hosted keys and no SEARXNG_BASE_URL returns local setup guidance without fetch", async () => {
+  await withSearchEnv(
+    {
+      TAVILY_API_KEY: "tvly-test-key",
+      BRAVE_API_KEY: "BSA-test-key",
+      OLLAMA_API_KEY: "ollama-test-key",
+      SEARXNG_BASE_URL: undefined,
+    },
+    async () => withSearchProviderPreference("auto", async () => {
+      const { captured, restore } = mockFetchHandler((url) => {
+        assert.fail(`fetch should not be called when auto has hosted keys but no local provider: ${url}`);
+      });
+
+      try {
+        const { registerLLMContextTool } = await import("../resources/extensions/search-the-web/tool-llm-context.ts");
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-auto-hosted-without-searxng",
+          { query: "typescript handbook" },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, true);
+        assert.equal(result.details.providerPreference, "auto");
+        const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+        assert.match(
+          text,
+          /No local search-and-read provider is configured\. Set SEARXNG_BASE_URL for local\/self-hosted SearXNG first\. Hosted providers are available only when explicitly selected for search_and_read\./,
+        );
+        assert.deepEqual(captured, []);
+      } finally {
+        restore();
+      }
+    }),
+  );
+});
+
+test("search_and_read explicit Tavily with TAVILY_API_KEY and SEARXNG_BASE_URL still uses hosted Tavily", async () => {
+  await withSearchEnv(
+    {
+      TAVILY_API_KEY: "tvly-test-key",
+      BRAVE_API_KEY: undefined,
+      OLLAMA_API_KEY: undefined,
+      SEARXNG_BASE_URL: "http://localhost:8086",
+    },
+    async () => withSearchProviderPreference("tavily", async () => {
+      const { captured, restore } = mockFetchHandler((url) => {
+        assert.equal(url, "https://api.tavily.com/search");
+        return new Response(JSON.stringify({
+          query: "explicit tavily context",
+          results: makeTavilyLLMResponse(),
+          response_time: "0.2",
+        }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      });
+
+      try {
+        const { registerLLMContextTool } = await import("../resources/extensions/search-the-web/tool-llm-context.ts");
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-explicit-tavily-with-searxng",
+          {
+            query: "explicit tavily context",
+            maxTokens: 2048,
+            maxUrls: 2,
+            threshold: "balanced",
+            count: 5,
+          },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, undefined);
+        assert.equal(result.details.provider, "tavily");
+        assert.equal(result.details.providerPreference, "tavily");
+        assert.equal(captured[0]?.url, "https://api.tavily.com/search");
+      } finally {
+        restore();
+      }
+    }),
+  );
+});
+
+test("search_and_read explicit Brave with BRAVE_API_KEY and SEARXNG_BASE_URL still uses Brave LLM Context", async () => {
+  await withSearchEnv(
+    {
+      TAVILY_API_KEY: undefined,
+      BRAVE_API_KEY: "BSA-test-key",
+      OLLAMA_API_KEY: undefined,
+      SEARXNG_BASE_URL: "http://localhost:8086",
+    },
+    async () => withSearchProviderPreference("brave", async () => {
+      const { captured, restore } = mockFetchHandler((url) => {
+        assert.ok(url.startsWith("https://api.search.brave.com/res/v1/llm/context"));
+        return new Response(JSON.stringify({
+          grounding: {
+            generic: [
+              {
+                url: "https://example.com/brave-context",
+                title: "Brave Context",
+                snippets: ["Explicit Brave LLM Context remains available when selected and credentialed."],
+              },
+            ],
+          },
+          sources: {
+            "https://example.com/brave-context": {
+              title: "Brave Context",
+              hostname: "example.com",
+              age: null,
+            },
+          },
+        }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      });
+
+      try {
+        const { registerLLMContextTool } = await import("../resources/extensions/search-the-web/tool-llm-context.ts");
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-explicit-brave-with-searxng",
+          {
+            query: "explicit brave context",
+            maxTokens: 2048,
+            maxUrls: 2,
+            threshold: "balanced",
+            count: 5,
+          },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, undefined);
+        assert.equal(result.details.provider, "brave");
+        assert.ok(result.details.providerPreference === "brave");
+        assert.equal(captured.some((entry) => entry.url.startsWith("http://localhost:8086/search")), false);
+        assert.ok(captured[0]?.url.startsWith("https://api.search.brave.com/res/v1/llm/context"));
+      } finally {
+        restore();
+      }
+    }),
+  );
+});
+
+test("search_and_read explicit hosted missing credential falls back to SearXNG with notice", async () => {
+  await withSearchEnv(
+    {
+      TAVILY_API_KEY: undefined,
+      BRAVE_API_KEY: "BSA-test-key",
+      OLLAMA_API_KEY: undefined,
+      SEARXNG_BASE_URL: "http://localhost:8086",
+    },
+    async () => withSearchProviderPreference("tavily", async () => {
+      const notice = "Selected Tavily is unavailable because TAVILY_API_KEY is not set; using SearXNG from SEARXNG_BASE_URL.";
+      const { restore } = mockFetchHandler((url) => {
+        if (url.startsWith("http://localhost:8086/search")) {
+          return new Response(JSON.stringify({
+            query: "missing tavily falls back",
+            results: [
+              {
+                url: "https://example.com/searxng-fallback",
+                title: "SearXNG Fallback",
+                content: "SearXNG fallback summary.",
+                score: 0.95,
+              },
+            ],
+          }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        if (url === "https://r.jina.ai/https://example.com/searxng-fallback") {
+          return new Response(
+            "Title: SearXNG Fallback\nURL Source: https://example.com/searxng-fallback\n\nConfigured SearXNG provides the only fallback path when explicit Tavily credentials are missing, keeping hosted cross-fallback disabled.",
+            { status: 200, headers: { "Content-Type": "text/plain" } },
+          );
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`);
+      });
+
+      try {
+        const { registerLLMContextTool } = await import("../resources/extensions/search-the-web/tool-llm-context.ts");
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-explicit-tavily-missing-fallback",
+          {
+            query: "missing tavily falls back",
+            maxTokens: 2048,
+            maxUrls: 1,
+            threshold: "balanced",
+            count: 5,
+          },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, undefined);
+        assert.equal(result.details.provider, "searxng");
+        assert.equal(result.details.providerPreference, "tavily");
+        assert.equal(result.details.providerNotice, notice);
+        const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+        assert.ok(text.startsWith("Notice: Selected Tavily is unavailable because TAVILY_API_KEY is not set; using SearXNG from SEARXNG_BASE_URL."));
+      } finally {
+        restore();
+      }
+    }),
+  );
+});
+
+test("search_and_read explicit hosted missing credential with alternate hosted key and no SearXNG does not cross fallback", async () => {
+  await withSearchEnv(
+    {
+      TAVILY_API_KEY: undefined,
+      BRAVE_API_KEY: "BSA-test-key",
+      OLLAMA_API_KEY: undefined,
+      SEARXNG_BASE_URL: undefined,
+    },
+    async () => withSearchProviderPreference("tavily", async () => {
+      const { captured, restore } = mockFetchHandler((url) => {
+        assert.fail(`fetch should not be called for explicit Tavily without Tavily key or SearXNG fallback: ${url}`);
+      });
+
+      try {
+        const { registerLLMContextTool } = await import("../resources/extensions/search-the-web/tool-llm-context.ts");
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-explicit-tavily-missing-no-cross-fallback",
+          { query: "missing tavily no cross fallback" },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, true);
+        const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+        const setupGuidance = "Selected Tavily is unavailable because TAVILY_API_KEY is not set. Set SEARXNG_BASE_URL for local/self-hosted search-and-read fallback, or configure TAVILY_API_KEY to use explicit Tavily.";
+        assert.ok(text.includes(setupGuidance));
+        assert.equal(captured.some((entry) => entry.url.includes("api.search.brave.com")), false);
+        assert.equal(captured.some((entry) => entry.url.includes("ollama.com")), false);
+      } finally {
+        restore();
+      }
+    }),
+  );
 });
 
 test("Tavily LLM context request uses POST with Bearer auth and advanced search depth", async () => {

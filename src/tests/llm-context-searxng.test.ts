@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { registerLLMContextTool } from "../resources/extensions/search-the-web/tool-llm-context.ts";
 import { withSearchEnv } from "./search-env-test-helpers.ts";
@@ -48,6 +51,40 @@ async function withJinaEnv<T>(value: string | undefined, fn: () => Promise<T>): 
   } finally {
     if (original === undefined) delete process.env.JINA_API_KEY;
     else process.env.JINA_API_KEY = original;
+  }
+}
+
+function withCwd<T>(cwd: string, fn: () => T | Promise<T>): T | Promise<T> {
+  const previous = process.cwd();
+  process.chdir(cwd);
+  const restore = () => {
+    process.chdir(previous);
+  };
+
+  try {
+    const result = fn();
+    if (result && typeof (result as Promise<T>).then === "function") {
+      return (result as Promise<T>).finally(restore);
+    }
+    restore();
+    return result;
+  } catch (error) {
+    restore();
+    throw error;
+  }
+}
+
+async function withSearchProviderPreference<T>(
+  preference: "auto" | "tavily" | "brave" | "ollama" | "searxng",
+  fn: () => Promise<T>,
+): Promise<T> {
+  const tmp = mkdtempSync(join(tmpdir(), "gsd-llm-context-pref-"));
+  try {
+    mkdirSync(join(tmp, ".gsd"), { recursive: true });
+    writeFileSync(join(tmp, ".gsd", "preferences.md"), `---\nsearch_provider: ${preference}\n---\n`);
+    return await withCwd(tmp, fn);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -155,6 +192,48 @@ test("search_and_read uses SearXNG search results and fetches only the top maxUr
         assert.match(text, /TypeScript Handbook/);
         assert.match(text, /Getting Started/);
         assert.doesNotMatch(text, /Deep Dive/);
+      } finally {
+        restore();
+      }
+    }),
+  );
+});
+
+test("search_and_read explicit SearXNG without SEARXNG_BASE_URL returns setup guidance and no hosted fallback", async () => {
+  await withSearchEnv(
+    {
+      TAVILY_API_KEY: "tvly-test-key",
+      BRAVE_API_KEY: "BSA-test-key",
+      OLLAMA_API_KEY: "ollama-test-key",
+      SEARXNG_BASE_URL: undefined,
+    },
+    async () => withSearchProviderPreference("searxng", async () => {
+      const { captured, restore } = mockFetch((url) => {
+        assert.fail(`fetch should not be called for explicit SearXNG without SEARXNG_BASE_URL: ${url}`);
+      });
+
+      try {
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-explicit-searxng-missing-base",
+          { query: "explicit searxng setup guidance" },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, true);
+        assert.equal(result.details.providerPreference, "searxng");
+        const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+        assert.match(
+          text,
+          /SearXNG is selected but SEARXNG_BASE_URL is not set\. Set SEARXNG_BASE_URL to your local\/self-hosted SearXNG base URL; hosted providers are not used for an explicit SearXNG selection\./,
+        );
+        assert.deepEqual(captured, []);
       } finally {
         restore();
       }
