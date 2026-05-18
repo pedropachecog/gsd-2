@@ -16,7 +16,7 @@ The implementation order starts with policy and inventory, then replaces the mos
 - [x] **Phase 1: Local-First Fork Baseline** - Replace the invalid roadmap with explicit fork policy, cloud dependency inventory, and upstream-merge rules. Completed 2026-05-12.
 - [x] **Phase 2: SearXNG-First Search** - Make SearXNG the preferred self-hosted search path while preserving explicit hosted provider choices. Completed 2026-05-13.
 - [x] **Phase 3: Local Search-And-Read** - Replace Brave LLM Context dependence with SearXNG plus page extraction and local budgeting. (completed 2026-05-18)
-- [ ] **Phase 4: Neuledge Documentation Context** - Add Neuledge Context as the preferred local docs backend while keeping Context7 optional.
+- [x] **Phase 4: Neuledge Documentation Context** - Add Neuledge Context as the preferred local docs backend while keeping Context7 optional. (completed 2026-05-18)
 - [ ] **Phase 5: Self-Hosted Page Extraction** - Support self-hosted Jina Reader and direct local extraction before hosted Jina/Ollama Cloud fetch.
 - [ ] **Phase 6: Local-First Onboarding And Provider UX** - Rework setup, key manager, web onboarding, and status surfaces around local/self-hosted defaults.
 - [ ] **Phase 7: Local-First Verification And Merge Discipline** - Add focused tests and fork-delta documentation that make upstream merges repeatable.
@@ -87,9 +87,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 04-01-PLAN.md - Define documentation backend adapter contract.
-- [ ] 04-02-PLAN.md - Implement Neuledge backend integration through the existing docs tool surface.
-- [ ] 04-03-PLAN.md - Add tests and setup docs for Neuledge/Context7 selection.
+- [x] 04-01-PLAN.md - Define documentation backend adapter contract.
+- [x] 04-02-PLAN.md - Implement Neuledge backend integration through the existing docs tool surface.
+- [x] 04-03-PLAN.md - Add tests and setup docs for Neuledge/Context7 selection.
 
 ### Phase 5: Self-Hosted Page Extraction
 **Goal**: Page extraction can run through self-hosted services or direct local extraction without defaulting to hosted Jina.
@@ -151,7 +151,7 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | 1. Local-First Fork Baseline | 2/2 | Complete | 2026-05-12 |
 | 2. SearXNG-First Search | 3/3 | Complete | 2026-05-13 |
 | 3. Local Search-And-Read | 3/3 | Complete   | 2026-05-18 |
-| 4. Neuledge Documentation Context | 0/3 | Not started | - |
+| 4. Neuledge Documentation Context | 3/3 | Complete   | 2026-05-18 |
 | 5. Self-Hosted Page Extraction | 0/3 | Not started | - |
 | 6. Local-First Onboarding And Provider UX | 0/3 | Not started | - |
 | 7. Local-First Verification And Merge Discipline | 0/2 | Not started | - |
