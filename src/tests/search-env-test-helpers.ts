@@ -3,6 +3,8 @@ export const SEARCH_ENV_KEYS = [
   "BRAVE_API_KEY",
   "OLLAMA_API_KEY",
   "SEARXNG_BASE_URL",
+  "JINA_BASE_URL",
+  "JINA_API_KEY",
 ] as const
 
 export type SearchEnvKey = typeof SEARCH_ENV_KEYS[number]
