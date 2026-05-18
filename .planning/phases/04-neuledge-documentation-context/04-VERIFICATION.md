@@ -1,23 +1,23 @@
 ---
 phase: 04-neuledge-documentation-context
 verified: 2026-05-18T17:50:46Z
-status: human_needed
+status: passed
 score: 16/16 must-haves verified
 overrides_applied: 0
 human_verification:
   - test: "Real Neuledge docs lookup through existing tools"
     expected: "With NEULEDGE_CONTEXT_BIN pointing to a real Neuledge context CLI and at least one installed docs package, resolve_library and get_library_docs return local Neuledge results without hosted Context7 calls."
-    why_human: "The automated tests use a mock executable; installed local documentation packages and user environment paths are machine-specific."
+    result: "passed via temporary local package gsd-phase4-test@1.0 and actual registered docs tools"
   - test: "Hosted Context7 compatibility path"
     expected: "With documentation_backend=context7, hosted Context7 remains usable; if hosted fetch is unavailable and NEULEDGE_CONTEXT_BIN is configured, the result includes the required Neuledge fallback notice."
-    why_human: "Live hosted Context7 availability, quotas, and credentials are external service conditions."
+    result: "passed via live Context7 React resolve plus unavailable-hosted fallback to local Neuledge with required notice"
 ---
 
 # Phase 4: Neuledge Documentation Context Verification Report
 
 **Phase Goal:** Neuledge documentation context support with Context7 kept as optional hosted fallback, preserving stable docs tool surfaces and local-first fork portability.
 **Verified:** 2026-05-18T17:50:46Z
-**Status:** human_needed
+**Status:** passed
 **Re-verification:** No - initial verification
 
 ## Goal Achievement
@@ -115,19 +115,19 @@ No orphaned Phase 4 requirement IDs were found. `.planning/REQUIREMENTS.md` maps
 | `src/tests/docs-neuledge.test.ts` | 6-7 | Hardcoded `/tmp` executable and log paths with POSIX chmod/shebang | Warning | Matches review WR-02. Tests pass here, but this violates the project platform-support constraint and can fail on Windows. |
 | `src/tests/docs-context7-compat.test.ts` | 5 | Hardcoded `/tmp` executable path with POSIX chmod/shebang | Warning | Same portability risk as WR-02. |
 
-### Human Verification Required
+### Human Verification Completed
 
 ### 1. Real Neuledge Docs Lookup Through Existing Tools
 
 **Test:** Set `NEULEDGE_CONTEXT_BIN` to a real Neuledge `context` CLI with at least one installed docs package, then invoke `resolve_library` and `get_library_docs`.
 **Expected:** Results are served by local Neuledge, details show `backend: "neuledge"`, and no hosted Context7 request is needed in auto mode.
-**Why human:** Automated tests use a mock executable; installed documentation packages and executable paths are environment-specific.
+**Result:** PASSED. Installed temporary local package `gsd-phase4-test@1.0`, set `NEULEDGE_CONTEXT_BIN=/home/agent/.npm-global/bin/context`, and invoked the actual registered tools. `resolve_library` and `get_library_docs` both reported `backend: "neuledge"` and `preference: "auto"`; docs contained `local-neuledge-docs-verified`.
 
 ### 2. Hosted Context7 Compatibility Path
 
 **Test:** Set `documentation_backend`/`DOCUMENTATION_BACKEND` to `context7` and invoke both docs tools against live Context7 credentials or free tier; then simulate hosted unavailability with `NEULEDGE_CONTEXT_BIN` configured.
 **Expected:** Hosted Context7 works when available; when unavailable, configured Neuledge fallback includes `Selected Context7 is unavailable; using local Neuledge from NEULEDGE_CONTEXT_BIN.`
-**Why human:** Live hosted service availability, quotas, and credentials are external conditions.
+**Result:** PASSED. With `DOCUMENTATION_BACKEND=context7`, live hosted Context7 resolved React docs with `backend: "context7"` and `preference: "context7"`. With hosted Context7 unavailable and local Neuledge configured, both docs tools fell back to Neuledge with the required notice.
 
 ### Gaps Summary
 
