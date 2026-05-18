@@ -15,7 +15,7 @@ The implementation order starts with policy and inventory, then replaces the mos
 
 - [x] **Phase 1: Local-First Fork Baseline** - Replace the invalid roadmap with explicit fork policy, cloud dependency inventory, and upstream-merge rules. Completed 2026-05-12.
 - [x] **Phase 2: SearXNG-First Search** - Make SearXNG the preferred self-hosted search path while preserving explicit hosted provider choices. Completed 2026-05-13.
-- [ ] **Phase 3: Local Search-And-Read** - Replace Brave LLM Context dependence with SearXNG plus page extraction and local budgeting.
+- [x] **Phase 3: Local Search-And-Read** - Replace Brave LLM Context dependence with SearXNG plus page extraction and local budgeting. (completed 2026-05-18)
 - [ ] **Phase 4: Neuledge Documentation Context** - Add Neuledge Context as the preferred local docs backend while keeping Context7 optional.
 - [ ] **Phase 5: Self-Hosted Page Extraction** - Support self-hosted Jina Reader and direct local extraction before hosted Jina/Ollama Cloud fetch.
 - [ ] **Phase 6: Local-First Onboarding And Provider UX** - Rework setup, key manager, web onboarding, and status surfaces around local/self-hosted defaults.
@@ -71,7 +71,7 @@ Plans:
 
 Plans:
 - [x] 03-01: Refine SearXNG-backed search-and-read pipeline and provider messaging.
-- [ ] 03-02: Add focused tests for local context composition and hosted fallback boundaries.
+- [x] 03-02: Add focused tests for local context composition and hosted fallback boundaries.
 
 ### Phase 4: Neuledge Documentation Context
 **Goal**: Library documentation lookups work through local Neuledge Context instead of requiring Context7.
@@ -149,7 +149,7 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 |-------|----------------|--------|-----------|
 | 1. Local-First Fork Baseline | 2/2 | Complete | 2026-05-12 |
 | 2. SearXNG-First Search | 3/3 | Complete | 2026-05-13 |
-| 3. Local Search-And-Read | 1/2 | In Progress|  |
+| 3. Local Search-And-Read | 2/2 | Complete   | 2026-05-18 |
 | 4. Neuledge Documentation Context | 0/3 | Not started | - |
 | 5. Self-Hosted Page Extraction | 0/3 | Not started | - |
 | 6. Local-First Onboarding And Provider UX | 0/3 | Not started | - |
