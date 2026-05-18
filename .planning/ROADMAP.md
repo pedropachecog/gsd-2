@@ -104,7 +104,7 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 05-01: Define page extraction provider selection contract.
+- [x] 05-01: Define page extraction provider selection contract.
 - [ ] 05-02: Implement self-hosted reader and hosted fallback behavior.
 - [ ] 05-03: Verify direct/local fallback, SSRF boundaries, and search-and-read sharing.
 
@@ -152,6 +152,6 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | 2. SearXNG-First Search | 3/3 | Complete | 2026-05-13 |
 | 3. Local Search-And-Read | 3/3 | Complete   | 2026-05-18 |
 | 4. Neuledge Documentation Context | 3/3 | Complete   | 2026-05-18 |
-| 5. Self-Hosted Page Extraction | 0/3 | Not started | - |
+| 5. Self-Hosted Page Extraction | 1/3 | In Progress|  |
 | 6. Local-First Onboarding And Provider UX | 0/3 | Not started | - |
 | 7. Local-First Verification And Merge Discipline | 0/2 | Not started | - |

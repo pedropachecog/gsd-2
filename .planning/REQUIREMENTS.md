@@ -36,11 +36,11 @@
 
 ### Page Extraction
 
-- [ ] **PAGE-01**: Self-hosted Jina Reader is supported through a configurable base URL.
-- [ ] **PAGE-02**: Hosted Jina Reader is opt-in and clearly identified as hosted.
-- [ ] **PAGE-03**: Direct/local extraction remains available when no reader service is configured.
-- [ ] **PAGE-04**: Page extraction provider selection is shared by `fetch_page` and `search_and_read`.
-- [ ] **PAGE-05**: Private/internal URL blocking remains enforced before extraction providers are called.
+- [x] **PAGE-01**: Self-hosted Jina Reader is supported through a configurable base URL.
+- [x] **PAGE-02**: Hosted Jina Reader is opt-in and clearly identified as hosted.
+- [x] **PAGE-03**: Direct/local extraction remains available when no reader service is configured.
+- [x] **PAGE-04**: Page extraction provider selection is shared by `fetch_page` and `search_and_read`.
+- [x] **PAGE-05**: Private/internal URL blocking remains enforced before extraction providers are called.
 
 ### Local-First UX
 
@@ -104,11 +104,11 @@ Phase 1 maps fork-direction requirements to dedicated docs instead of duplicatin
 | DOCS-03 | Phase 4 | Pending |
 | DOCS-04 | Phase 4 | Pending |
 | DOCS-05 | Phase 4 | Pending |
-| PAGE-01 | Phase 5 | Pending |
-| PAGE-02 | Phase 5 | Pending |
-| PAGE-03 | Phase 5 | Pending |
-| PAGE-04 | Phase 5 | Pending |
-| PAGE-05 | Phase 5 | Pending |
+| PAGE-01 | Phase 5 | Complete |
+| PAGE-02 | Phase 5 | Complete |
+| PAGE-03 | Phase 5 | Complete |
+| PAGE-04 | Phase 5 | Complete |
+| PAGE-05 | Phase 5 | Complete |
 | UX-01 | Phase 6 | Pending |
 | UX-02 | Phase 6 | Pending |
 | UX-03 | Phase 6 | Pending |

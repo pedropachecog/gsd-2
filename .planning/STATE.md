@@ -4,13 +4,13 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Phase 05 context gathered
-last_updated: "2026-05-18T22:54:23.586Z"
-last_activity: 2026-05-18 -- Phase 05 planning complete
+last_updated: "2026-05-18T23:04:40.738Z"
+last_activity: 2026-05-18
 progress:
   total_phases: 7
   completed_phases: 4
   total_plans: 14
-  completed_plans: 11
+  completed_plans: 12
   percent: 57
 ---
 
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-12)
 
 **Core value:** GSD2 must be usable with local or self-hosted infrastructure by default, while keeping fork-specific changes small enough to rebase onto upstream safely.
-**Current focus:** Phase 05 — self hosted page extraction
+**Current focus:** Phase 05 — self-hosted-page-extraction
 
 ## Current Position
 
-Phase: 05
-Plan: Not started
+Phase: 05 (self-hosted-page-extraction) — EXECUTING
+Plan: 2 of 3
 Status: Ready to execute
-Last activity: 2026-05-18 -- Phase 05 planning complete
+Last activity: 2026-05-18
 
-Progress: [████░░░░░░] 43%
+Progress: [█████████░] 86%
 
 ## Performance Metrics
 
@@ -55,6 +55,7 @@ Progress: [████░░░░░░] 43%
 
 *Updated after each plan completion*
 | Phase 02 P03 | 15min | 2 tasks | 4 files |
+| Phase 05 P01 | 4min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -70,6 +71,9 @@ Recent decisions affecting current work:
 - [2026-05-12]: Do not touch voice/transcription in this milestone.
 - [2026-05-12]: Commit planning artifacts separately from unrelated dirty worktree changes.
 - [2026-05-12]: Preserve local-first fork deltas through docs/fork/UPSTREAM_MERGE_STRATEGY.md.
+- [Phase 05]: Auto page extraction resolves to self-hosted Jina only when JINA_BASE_URL is configured; otherwise it resolves to direct local extraction.
+- [Phase 05]: JINA_API_KEY is hosted-only and never triggers self-hosted or auto hosted routing.
+- [Phase 05]: Hosted Jina and Ollama Cloud fetch are represented as explicit page extraction preferences only.
 
 ### Pending Todos
 
@@ -96,6 +100,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-18T22:22:07.170Z
+Last session: 2026-05-18T23:03:54.551Z
 Stopped at: Phase 05 context gathered
-Resume file: .planning/phases/05-self-hosted-page-extraction/05-CONTEXT.md
+Resume file: None
