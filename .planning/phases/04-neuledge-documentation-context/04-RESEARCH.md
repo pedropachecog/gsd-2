@@ -337,22 +337,19 @@ Neuledge CLI help documents `list`, `query`, `browse`, `install`, and `serve`; o
 | A2 | CLI adapter is preferable to adding `@neuledge/context` as a runtime dependency or building an MCP client. | Standard Stack, Don't Hand-Roll | If the CLI output is unstable or unavailable, planner may need to switch to a package/MCP adapter. |
 | A3 | Mapping GSD `libraryId` to Neuledge installed package names like `name@version` is acceptable. | Common Pitfalls | If Neuledge IDs differ materially, adapter parsing and prompt guidance must change. |
 
-## Open Questions
+## Resolved Planning Decisions
 
-1. **What exact Neuledge command/API should the executor target?**
+1. **Neuledge command/API target**
    - What we know: Official docs expose `context query <library> <topic>`, `context list`, and `context serve`; npm package exports `ContextServer`, `PackageStore`, and package download/search helpers. [CITED: https://neuledge.com/docs; VERIFIED: npm package tarball]
-   - What's unclear: CLI version output in this environment conflicts with npm registry metadata. [VERIFIED: command output; VERIFIED: npm registry]
-   - Recommendation: Plan a Wave 0 verification task that records exact `context --version`, `context list`, `context query`, and parser fixture outputs before coding. [VERIFIED: command output]
+   - Decision: Plan 04-01 Wave 0 resolves the exact Neuledge CLI/API shape before implementation by recording sanitized `context --version`, `context --help`, `context list --help`, `context query --help`, and parser-contract outputs in `04-NEULEDGE-CLI-SPIKE.md`. Implementation plans then target only the verified `context list` and `context query` path through `NEULEDGE_CONTEXT_BIN`; if Wave 0 shows the local CLI shape is unusable, the executor must update the spike note and adapter task summary rather than guessing. [VERIFIED: `.planning/phases/04-neuledge-documentation-context/04-01-PLAN.md`; VERIFIED: command output]
 
-2. **Should Phase 4 expose Neuledge registry browse/download?**
+2. **Neuledge registry browse/download scope**
    - What we know: Neuledge registry browse/download uses a configurable server and default server URL. [CITED: https://raw.githubusercontent.com/neuledge/context/main/SERVER_SPEC.md]
-   - What's unclear: The user decisions require local-first docs lookup, not automatic registry package management. [VERIFIED: `.planning/phases/04-neuledge-documentation-context/04-CONTEXT.md`]
-   - Recommendation: Do not add automatic registry browse/download in Phase 4; return setup guidance unless user later opts into registry behavior. [ASSUMED]
+   - Decision: Registry browse/download stays out of Phase 4 unless explicitly configured in a later user decision. Phase 4 must not call `context browse`, `context install`, `downloadPackage`, or `searchPackages` during normal docs lookup; missing local packages return setup guidance instead of contacting a registry. [VERIFIED: `.planning/phases/04-neuledge-documentation-context/04-CONTEXT.md`; VERIFIED: `.planning/phases/04-neuledge-documentation-context/04-02-PLAN.md`]
 
-3. **Where should docs backend preference live?**
+3. **Docs backend preference and auth names**
    - What we know: Search preference lives in preferences/auth with `search_provider`, and env/base URL credentials are hydrated through existing setup surfaces. [VERIFIED: `src/resources/extensions/search-the-web/provider.ts`; VERIFIED: `src/resources/extensions/gsd/preferences-types.ts`; VERIFIED: `src/wizard.ts`]
-   - What's unclear: No existing `documentation_backend` key exists. [VERIFIED: `rg` source audit]
-   - Recommendation: Add `documentation_backend?: "neuledge" | "context7" | "auto"` to preferences and store a synthetic auth preference key only if matching the search-provider pattern is needed. [ASSUMED]
+   - Decision: Lock Phase 4 to `documentation_backend?: "neuledge" | "context7" | "auto"` as the preference/auth key, `DOCUMENTATION_BACKEND` as the environment override, and `NEULEDGE_CONTEXT_BIN` as the local Neuledge CLI path. Context7 remains keyed by existing `CONTEXT7_API_KEY`. User-facing setup/status labels are `Neuledge Context` for the local backend and `Context7 Docs (hosted optional)` for hosted compatibility. [VERIFIED: `.planning/phases/04-neuledge-documentation-context/04-01-PLAN.md`; VERIFIED: `.planning/phases/04-neuledge-documentation-context/04-03-PLAN.md`]
 
 ## Environment Availability
 
