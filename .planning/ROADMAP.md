@@ -17,7 +17,7 @@ The implementation order starts with policy and inventory, then replaces the mos
 - [x] **Phase 2: SearXNG-First Search** - Make SearXNG the preferred self-hosted search path while preserving explicit hosted provider choices. Completed 2026-05-13.
 - [x] **Phase 3: Local Search-And-Read** - Replace Brave LLM Context dependence with SearXNG plus page extraction and local budgeting. (completed 2026-05-18)
 - [x] **Phase 4: Neuledge Documentation Context** - Add Neuledge Context as the preferred local docs backend while keeping Context7 optional. (completed 2026-05-18)
-- [ ] **Phase 5: Self-Hosted Page Extraction** - Support self-hosted Jina Reader and direct local extraction before hosted Jina/Ollama Cloud fetch.
+- [x] **Phase 5: Self-Hosted Page Extraction** - Support self-hosted Jina Reader and direct local extraction before hosted Jina/Ollama Cloud fetch. (completed 2026-05-18)
 - [ ] **Phase 6: Local-First Onboarding And Provider UX** - Rework setup, key manager, web onboarding, and status surfaces around local/self-hosted defaults.
 - [ ] **Phase 7: Local-First Verification And Merge Discipline** - Add focused tests and fork-delta documentation that make upstream merges repeatable.
 
@@ -105,8 +105,8 @@ Plans:
 
 Plans:
 - [x] 05-01: Define page extraction provider selection contract.
-- [ ] 05-02: Implement self-hosted reader and hosted fallback behavior.
-- [ ] 05-03: Verify direct/local fallback, SSRF boundaries, and search-and-read sharing.
+- [x] 05-02: Implement self-hosted reader and hosted fallback behavior.
+- [x] 05-03: Verify direct/local fallback, SSRF boundaries, and search-and-read sharing.
 
 ### Phase 6: Local-First Onboarding And Provider UX
 **Goal**: Setup flows explain and configure local/self-hosted options before paid hosted providers.
@@ -152,6 +152,6 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | 2. SearXNG-First Search | 3/3 | Complete | 2026-05-13 |
 | 3. Local Search-And-Read | 3/3 | Complete   | 2026-05-18 |
 | 4. Neuledge Documentation Context | 3/3 | Complete   | 2026-05-18 |
-| 5. Self-Hosted Page Extraction | 1/3 | In Progress|  |
+| 5. Self-Hosted Page Extraction | 3/3 | Complete   | 2026-05-18 |
 | 6. Local-First Onboarding And Provider UX | 0/3 | Not started | - |
 | 7. Local-First Verification And Merge Discipline | 0/2 | Not started | - |
