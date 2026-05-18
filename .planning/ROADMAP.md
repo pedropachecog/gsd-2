@@ -87,9 +87,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 04-01: Define documentation backend adapter contract.
-- [ ] 04-02: Implement Neuledge backend integration through the existing docs tool surface.
-- [ ] 04-03: Add tests and setup docs for Neuledge/Context7 selection.
+- [ ] 04-01-PLAN.md - Define documentation backend adapter contract.
+- [ ] 04-02-PLAN.md - Implement Neuledge backend integration through the existing docs tool surface.
+- [ ] 04-03-PLAN.md - Add tests and setup docs for Neuledge/Context7 selection.
 
 ### Phase 5: Self-Hosted Page Extraction
 **Goal**: Page extraction can run through self-hosted services or direct local extraction without defaulting to hosted Jina.
