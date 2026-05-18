@@ -221,6 +221,15 @@ export function resolveAutoSupervisorConfig(): AutoSupervisorConfig {
   };
 }
 
+export function resolveDocumentationBackendFromPreferences(): GSDPreferences["documentation_backend"] | undefined {
+  const prefs = loadEffectiveGSDPreferences();
+  const preference = prefs?.preferences.documentation_backend;
+  if (preference === "neuledge" || preference === "context7" || preference === "auto") {
+    return preference;
+  }
+  return undefined;
+}
+
 // ─── Token Profile Resolution ─────────────────────────────────────────────
 
 const VALID_TOKEN_PROFILES = new Set<TokenProfile>(["budget", "balanced", "quality"]);

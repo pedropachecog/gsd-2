@@ -180,6 +180,16 @@ export function validatePreferences(preferences: GSDPreferences): {
     }
   }
 
+  // ─── Documentation Backend ────────────────────────────────────────
+  if (preferences.documentation_backend !== undefined) {
+    const validDocumentationBackends = new Set(["neuledge", "context7", "auto"]);
+    if (typeof preferences.documentation_backend === "string" && validDocumentationBackends.has(preferences.documentation_backend)) {
+      validated.documentation_backend = preferences.documentation_backend as GSDPreferences["documentation_backend"];
+    } else {
+      errors.push(`documentation_backend must be one of: neuledge, context7, auto`);
+    }
+  }
+
   // ─── Phase Skip Preferences ─────────────────────────────────────────
   if (preferences.phases !== undefined) {
     if (typeof preferences.phases === "object" && preferences.phases !== null) {
