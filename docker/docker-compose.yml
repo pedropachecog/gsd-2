@@ -23,6 +23,8 @@ services:
       - .env
     environment:
       - NODE_ENV=development
+      # Optional: pass a host-reachable self-hosted Jina Reader base URL.
+      - JINA_BASE_URL=${JINA_BASE_URL:-}
     user: "1000:1000"
     stdin_open: true
     tty: true

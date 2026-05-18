@@ -54,7 +54,8 @@ export const PROVIDER_REGISTRY: ProviderInfo[] = [
   // Tool Keys
   { id: "neuledge",  label: "Neuledge Context",  category: "tool", envVar: "NEULEDGE_CONTEXT_BIN", valueLabel: "CLI path" },
   { id: "context7",  label: "Context7 Docs (hosted optional)", category: "tool", envVar: "CONTEXT7_API_KEY",  dashboardUrl: "context7.com/dashboard" },
-  { id: "jina",      label: "Jina Page Extract",  category: "tool", envVar: "JINA_API_KEY",      dashboardUrl: "jina.ai/api" },
+  { id: "jina-base-url", label: "Jina Reader (self-hosted)", category: "tool", envVar: "JINA_BASE_URL", valueLabel: "Base URL" },
+  { id: "jina",      label: "Jina Reader (hosted optional)",  category: "tool", envVar: "JINA_API_KEY", dashboardUrl: "jina.ai/api" },
 
   // Search Providers
   { id: "tavily",    label: "Tavily Search",      category: "search", envVar: "TAVILY_API_KEY",  dashboardUrl: "tavily.com/app/api-keys" },
