@@ -130,17 +130,17 @@ test("search_and_read uses SearXNG search results and fetches only the top maxUr
           });
         }
 
-        if (url === "https://r.jina.ai/https://example.com/handbook") {
+        if (url === "https://example.com/handbook") {
           return new Response(
-            "Title: TypeScript Handbook\nURL Source: https://example.com/handbook\n\nTypeScript is a strongly typed language built on JavaScript. This handbook covers core language features and practical guidance.",
-            { status: 200, headers: { "Content-Type": "text/plain" } },
+            "<html><head><title>TypeScript Handbook</title></head><body><main><p>TypeScript is a strongly typed language built on JavaScript. This handbook covers core language features and practical guidance.</p></main></body></html>",
+            { status: 200, headers: { "Content-Type": "text/html" } },
           );
         }
 
-        if (url === "https://r.jina.ai/https://example.com/getting-started") {
+        if (url === "https://example.com/getting-started") {
           return new Response(
-            "Title: Getting Started\nURL Source: https://example.com/getting-started\n\nThis guide covers setup, tsconfig basics, compiler usage, and editor tooling for new TypeScript users in enough depth to pass extraction thresholds.",
-            { status: 200, headers: { "Content-Type": "text/plain" } },
+            "<html><head><title>Getting Started</title></head><body><main><p>This guide covers setup, tsconfig basics, compiler usage, and editor tooling for new TypeScript users in enough depth to pass extraction thresholds.</p></main></body></html>",
+            { status: 200, headers: { "Content-Type": "text/html" } },
           );
         }
 
@@ -180,12 +180,12 @@ test("search_and_read uses SearXNG search results and fetches only the top maxUr
         assert.equal(searchUrl.searchParams.get("format"), "json");
         assert.equal(searchUrl.searchParams.get("q"), "typescript handbook");
 
-        const jinaFetches = captured
-          .filter((entry) => entry.url.startsWith("https://r.jina.ai/"))
+        const pageFetches = captured
+          .filter((entry) => entry.url.startsWith("https://example.com/"))
           .map((entry) => entry.url);
-        assert.deepEqual(jinaFetches, [
-          "https://r.jina.ai/https://example.com/handbook",
-          "https://r.jina.ai/https://example.com/getting-started",
+        assert.deepEqual(pageFetches, [
+          "https://example.com/handbook",
+          "https://example.com/getting-started",
         ]);
 
         const text = result.content[0]?.type === "text" ? result.content[0].text : "";
@@ -263,10 +263,10 @@ test("search_and_read skips private and internal SearXNG result URLs before extr
           });
         }
 
-        if (url === "https://r.jina.ai/https://example.com/public-safe-page") {
+        if (url === "https://example.com/public-safe-page") {
           return new Response(
-            "Title: Public Safe Page\nURL Source: https://example.com/public-safe-page\n\nPublic Safe Page content is available from a public example domain and contains enough safe readable text to satisfy extraction thresholds.",
-            { status: 200, headers: { "Content-Type": "text/plain" } },
+            "<html><head><title>Public Safe Page</title></head><body><main><p>Public Safe Page content is available from a public example domain and contains enough safe readable text to satisfy extraction thresholds.</p></main></body></html>",
+            { status: 200, headers: { "Content-Type": "text/html" } },
           );
         }
 
@@ -308,8 +308,8 @@ test("search_and_read skips private and internal SearXNG result URLs before extr
         const fetchedUrls = captured.map((entry) => entry.url);
         assert.ok(fetchedUrls.some((url) => url.startsWith("http://localhost:8086/search")));
         assert.deepEqual(
-          fetchedUrls.filter((url) => url.startsWith("https://r.jina.ai/")),
-          ["https://r.jina.ai/https://example.com/public-safe-page"],
+          fetchedUrls.filter((url) => url.startsWith("https://example.com/")),
+          ["https://example.com/public-safe-page"],
         );
       } finally {
         restore();
@@ -403,17 +403,17 @@ test("search_and_read auto uses SearXNG before hosted providers when SEARXNG_BAS
           });
         }
 
-        if (url === "https://r.jina.ai/https://example.com/local-first") {
+        if (url === "https://example.com/local-first") {
           return new Response(
-            "Title: Local First\nURL Source: https://example.com/local-first\n\nLocal-first search keeps query processing on the configured self-hosted SearXNG service before any hosted provider path is considered.",
-            { status: 200, headers: { "Content-Type": "text/plain" } },
+            "<html><head><title>Local First</title></head><body><main><p>Local-first search keeps query processing on the configured self-hosted SearXNG service before any hosted provider path is considered.</p></main></body></html>",
+            { status: 200, headers: { "Content-Type": "text/html" } },
           );
         }
 
-        if (url === "https://r.jina.ai/https://example.com/self-hosted") {
+        if (url === "https://example.com/self-hosted") {
           return new Response(
-            "Title: Self Hosted\nURL Source: https://example.com/self-hosted\n\nSelf-hosted search-and-read combines ranked SearXNG results with page extraction while preserving source and snippet metadata for formatted output.",
-            { status: 200, headers: { "Content-Type": "text/plain" } },
+            "<html><head><title>Self Hosted</title></head><body><main><p>Self-hosted search-and-read combines ranked SearXNG results with page extraction while preserving source and snippet metadata for formatted output.</p></main></body></html>",
+            { status: 200, headers: { "Content-Type": "text/html" } },
           );
         }
 
@@ -450,10 +450,10 @@ test("search_and_read auto uses SearXNG before hosted providers when SEARXNG_BAS
         const fetchedUrls = captured.map((entry) => entry.url);
         assert.ok(fetchedUrls.some((url) => url.startsWith("http://localhost:8086/search")));
         assert.deepEqual(
-          fetchedUrls.filter((url) => url.startsWith("https://r.jina.ai/")),
+          fetchedUrls.filter((url) => url.startsWith("https://example.com/")),
           [
-            "https://r.jina.ai/https://example.com/local-first",
-            "https://r.jina.ai/https://example.com/self-hosted",
+            "https://example.com/local-first",
+            "https://example.com/self-hosted",
           ],
         );
         assert.equal(fetchedUrls.some((url) => url.includes("api.tavily.com")), false);

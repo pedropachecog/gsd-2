@@ -18,6 +18,12 @@ import { fetchSimple, HttpError } from "./http.js";
 import { extractDomain, isBlockedUrl } from "./url-utils.js";
 import { formatPageContent, type FormatPageOptions } from "./format.js";
 import { getOllamaApiKey } from "./provider.js";
+import {
+  buildJinaReaderUrl,
+  resolvePageExtractionProviderDetails,
+  type PageExtractionPreference,
+  type PageExtractionProvider,
+} from "./page-extraction-provider.js";
 
 // =============================================================================
 // Cache
@@ -26,7 +32,8 @@ import { getOllamaApiKey } from "./provider.js";
 interface CachedPage {
   content: string;
   title?: string;
-  source: "jina" | "direct";
+  source: PageExtractionProvider;
+  providerWarning?: string;
 }
 
 // Page content cache: max 30 entries, 15-minute TTL
@@ -41,30 +48,41 @@ pageCache.startPurgeInterval(120_000);
  * Fetch page content via Jina Reader API.
  * Returns content + metadata, or throws with a descriptive error.
  */
-async function fetchViaJina(
-  url: string,
-  options: { signal?: AbortSignal; selector?: string } = {}
-): Promise<{ content: string; title?: string }> {
-  const jinaUrl = `https://r.jina.ai/${url}`;
+function formatProviderError(providerName: string, err: unknown): string {
+  if (err instanceof HttpError) {
+    return `${providerName} HTTP ${err.statusCode}`;
+  }
+  return (err as Error).message ?? String(err);
+}
 
+function buildJinaHeaders(options: { selector?: string; hosted: boolean }): Record<string, string> {
   const headers: Record<string, string> = {
     "Accept": "text/plain",
     "X-Return-Format": "markdown",
     "X-No-Cache": "false",
   };
 
-  // Use Jina API key if available for higher rate limits
-  const jinaKey = process.env.JINA_API_KEY;
-  if (jinaKey) {
-    headers["Authorization"] = `Bearer ${jinaKey}`;
+  if (options.hosted) {
+    const jinaKey = process.env.JINA_API_KEY;
+    if (jinaKey) {
+      headers["Authorization"] = `Bearer ${jinaKey}`;
+    }
   }
 
-  // Target specific CSS selector on the page
   if (options.selector) {
     headers["X-Target-Selector"] = options.selector;
   }
 
-  const response = await fetchSimple(jinaUrl, {
+  return headers;
+}
+
+async function fetchViaJina(
+  readerUrl: string,
+  options: { signal?: AbortSignal; selector?: string; hosted: boolean } = { hosted: false }
+): Promise<{ content: string; title?: string }> {
+  const headers = buildJinaHeaders(options);
+
+  const response = await fetchSimple(readerUrl, {
     method: "GET",
     headers,
     signal: options.signal,
@@ -265,15 +283,16 @@ function smartTruncate(
 export interface FetchPageResult {
   content: string;
   title?: string;
-  source: "jina" | "direct";
+  source: PageExtractionProvider;
   jinaError?: string;
+  providerWarning?: string;
   contentType?: string;
   originalChars: number;
 }
 
 export async function fetchOnePage(
   url: string,
-  options: { signal?: AbortSignal; selector?: string }
+  options: { signal?: AbortSignal; selector?: string; providerPreference?: PageExtractionPreference }
 ): Promise<FetchPageResult> {
   if (isBlockedUrl(url)) {
     throw new Error("Blocked URL: requests to private/internal addresses are not allowed.");
@@ -281,45 +300,49 @@ export async function fetchOnePage(
 
   let pageContent: string;
   let pageTitle: string | undefined;
-  let source: "jina" | "direct" = "jina";
+  let source: PageExtractionProvider;
   let jinaError: string | undefined;
+  let providerWarning: string | undefined;
   let contentType: string | undefined;
+  const resolution = resolvePageExtractionProviderDetails(options.providerPreference ?? "auto");
 
-  try {
-    const result = await fetchViaJina(url, options);
+  if (resolution.primary === "self-hosted-jina") {
+    try {
+      const result = await fetchViaJina(
+        buildJinaReaderUrl(resolution.baseUrl ?? "", url),
+        { signal: options.signal, selector: options.selector, hosted: false },
+      );
+      pageContent = result.content;
+      pageTitle = result.title;
+      source = "self-hosted-jina";
+    } catch (err) {
+      jinaError = formatProviderError("Jina", err);
+      providerWarning = `Self-hosted Jina failed: ${jinaError}; used direct extraction.`;
+
+      const result = await fetchDirectFallback(url, options.signal);
+      pageContent = result.content;
+      pageTitle = result.title;
+      contentType = result.contentType;
+      source = "direct";
+    }
+  } else if (resolution.primary === "hosted-jina") {
+    const result = await fetchViaJina(
+      buildJinaReaderUrl(resolution.baseUrl ?? "https://r.jina.ai", url),
+      { signal: options.signal, selector: options.selector, hosted: true },
+    );
     pageContent = result.content;
     pageTitle = result.title;
-  } catch (err) {
-    // Capture Jina failure reason for diagnostics
-    jinaError = err instanceof HttpError
-      ? `Jina HTTP ${err.statusCode}`
-      : (err as Error).message ?? String(err);
-
-    // Try Ollama web_fetch as intermediate fallback if API key is available
-    const ollamaKey = getOllamaApiKey();
-    if (ollamaKey) {
-      try {
-        const ollamaResult = await fetchViaOllama(url, options.signal);
-        if (ollamaResult.content && ollamaResult.content.length >= 50) {
-          pageContent = ollamaResult.content;
-          pageTitle = ollamaResult.title;
-          source = "direct";
-          return {
-            content: pageContent,
-            title: pageTitle,
-            source,
-            jinaError,
-            contentType,
-            originalChars: pageContent.length,
-          };
-        }
-      } catch {
-        // Ollama fetch failed too — fall through to direct
-      }
+    source = "hosted-jina";
+  } else if (resolution.primary === "ollama-cloud") {
+    const result = await fetchViaOllama(url, options.signal);
+    pageContent = result.content;
+    pageTitle = result.title;
+    source = "ollama-cloud";
+  } else {
+    if (resolution.setupGuidance) {
+      providerWarning = resolution.setupGuidance;
     }
-
     source = "direct";
-
     const result = await fetchDirectFallback(url, options.signal);
     pageContent = result.content;
     pageTitle = result.title;
@@ -331,6 +354,7 @@ export async function fetchOnePage(
     title: pageTitle,
     source,
     jinaError,
+    providerWarning,
     contentType,
     originalChars: pageContent.length,
   };
@@ -347,8 +371,9 @@ interface FetchPageDetails {
   originalChars?: number;
   truncated: boolean;
   cached: boolean;
-  source?: "jina" | "direct";
+  source?: PageExtractionProvider;
   jinaError?: string;
+  providerWarning?: string;
   contentType?: string;
   hasMore?: boolean;
   nextOffset?: number;
@@ -398,6 +423,17 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
           description: "CSS selector to extract only a specific section of the page (e.g., 'main', 'article', '.api-docs'). Reduces noise and token usage.",
         })
       ),
+      provider: Type.Optional(
+        Type.Union([
+          Type.Literal("auto"),
+          Type.Literal("direct"),
+          Type.Literal("jina-hosted"),
+          Type.Literal("ollama-cloud"),
+        ], {
+          default: "auto",
+          description: "Page extraction provider. Auto uses self-hosted Jina when JINA_BASE_URL is set, otherwise direct extraction. Hosted Jina and Ollama Cloud are explicit compatibility paths.",
+        })
+      ),
     }),
 
     async execute(toolCallId, params, signal, onUpdate, ctx) {
@@ -428,10 +464,16 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
         };
       }
 
+      const providerPreference = (params.provider ?? "auto") as PageExtractionPreference;
+      const providerResolution = resolvePageExtractionProviderDetails(providerPreference);
+
       // ------------------------------------------------------------------
       // Cache lookup (full content cached, offset/truncation applied after)
       // ------------------------------------------------------------------
-      const cacheKey = params.selector ? `${url}|sel:${params.selector}` : url;
+      const providerCachePart = providerResolution.baseUrl
+        ? `${providerResolution.primary}:${providerResolution.baseUrl}`
+        : providerResolution.primary;
+      const cacheKey = `${providerCachePart}:${url}|sel:${params.selector ?? ""}`;
       const cached = pageCache.get(cacheKey);
 
       if (cached) {
@@ -455,6 +497,7 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
           truncated: trunc.truncated,
           cached: true,
           source: cached.source,
+          providerWarning: cached.providerWarning,
           hasMore: trunc.hasMore,
           nextOffset: trunc.nextOffset,
           offset: offset || undefined,
@@ -473,7 +516,11 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
       // ------------------------------------------------------------------
       let result: FetchPageResult;
       try {
-        result = await fetchOnePage(url, { signal, selector: params.selector });
+        result = await fetchOnePage(url, {
+          signal,
+          selector: params.selector,
+          providerPreference: params.provider ?? "auto",
+        });
       } catch (err) {
         const message = err instanceof HttpError
           ? `HTTP ${err.statusCode}`
@@ -489,12 +536,25 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
       if (!result.content || result.content.length < 50) {
         return {
           content: [{ type: "text", text: `Page at ${domain} returned no extractable content.` }],
-          details: { url, charCount: 0, source: result.source, cached: false, truncated: false, jinaError: result.jinaError } satisfies FetchPageDetails,
+          details: {
+            url,
+            charCount: 0,
+            source: result.source,
+            cached: false,
+            truncated: false,
+            jinaError: result.jinaError,
+            providerWarning: result.providerWarning,
+          } satisfies FetchPageDetails,
         };
       }
 
       // Cache the full content
-      pageCache.set(cacheKey, { content: result.content, title: result.title, source: result.source });
+      pageCache.set(cacheKey, {
+        content: result.content,
+        title: result.title,
+        source: result.source,
+        providerWarning: result.providerWarning,
+      });
 
       // Smart truncate with offset
       const trunc = smartTruncate(result.content, maxChars, offset);
@@ -526,6 +586,7 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
         cached: false,
         source: result.source,
         jinaError: result.jinaError,
+        providerWarning: result.providerWarning,
         contentType: result.contentType,
         hasMore: trunc.hasMore,
         nextOffset: trunc.nextOffset,
@@ -548,6 +609,7 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
       if (args.maxChars && args.maxChars !== 8000) meta.push(`max ${(args.maxChars / 1000).toFixed(0)}k`);
       if (args.offset) meta.push(`offset:${args.offset}`);
       if (args.selector) meta.push(`sel:"${args.selector}"`);
+      if (args.provider && args.provider !== "auto") meta.push(`provider:${args.provider}`);
       if (meta.length > 0) {
         text += " " + theme.fg("dim", `(${meta.join(", ")})`);
       }
@@ -565,7 +627,7 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
       const title = details?.title ? ` — ${details.title}` : "";
       const chars = details?.charCount ? `${(details.charCount / 1000).toFixed(1)}k chars` : "";
       const cacheTag = details?.cached ? theme.fg("dim", " [cached]") : "";
-      const sourceTag = details?.source === "direct" ? theme.fg("dim", " [direct]") : "";
+      const sourceTag = details?.source ? theme.fg("dim", ` [${details.source}]`) : "";
       const truncTag = details?.truncated && details?.originalChars
         ? theme.fg("dim", ` [${(details.originalChars / 1000).toFixed(0)}k total]`)
         : "";
@@ -575,9 +637,12 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
       const jinaTag = details?.jinaError
         ? theme.fg("warning", ` [jina failed: ${details.jinaError}]`)
         : "";
+      const warningTag = details?.providerWarning
+        ? theme.fg("warning", ` [${details.providerWarning}]`)
+        : "";
 
       let text = theme.fg("success", `✓ ${domain}${title}`) + ` ${chars}` +
-        cacheTag + sourceTag + truncTag + moreTag + jinaTag;
+        cacheTag + sourceTag + truncTag + moreTag + jinaTag + warningTag;
 
       if (expanded) {
         const content = result.content[0];
