@@ -39,7 +39,7 @@ Fork-specific behavior should be implemented as narrow, additive patches. Prefer
 | Web search | Prefer SearXNG when `SEARXNG_BASE_URL` is configured. | Tavily, Brave, and Ollama Cloud remain explicit user choices. | Phase 2 | Provider resolution must not remove explicit hosted selections. |
 | Search and read | Compose local search results with page extraction and local budgeting. | Brave LLM Context and Tavily raw content remain opt-in compatibility paths. | Phase 3 | Shared formatting and cache contracts should remain stable. |
 | Documentation context | Add Neuledge Context as the preferred local documentation backend. | Context7 remains optional hosted compatibility. | Phase 4 | Existing `resolve_library` and `get_library_docs` surfaces should stay stable unless a migration plan changes them. |
-| Page extraction | Prefer self-hosted reader or direct local extraction. | Hosted Jina and Ollama Cloud fetch remain opt-in fallbacks. | Phase 5 | Private/internal URL blocking must run before provider dispatch. |
+| Page extraction | In auto mode, use self-hosted Jina Reader when `JINA_BASE_URL` is configured; otherwise use direct local extraction. | Hosted Jina and Ollama Cloud fetch remain explicit compatibility paths only. | Phase 5 | Private/internal URL blocking must run before provider dispatch. |
 | Onboarding and key management | Present local model and self-hosted service setup first. | Hosted API-key and OAuth flows remain available when selected. | Phase 6 | Base URLs and API keys must be described as different configuration classes. |
 | Remote questions | Keep current Slack, Discord, and Telegram behavior documented as hosted. | Hosted channels remain opt-in until local alternatives are planned. | v0.3 candidate | Local inbox, ntfy, Gotify, Matrix, or filesystem workflows are deferred. |
 | GitHub and release automation | Keep SaaS release workflows explicit and documented. | GitHub Actions, GHCR, and npm remain release infrastructure until alternatives are planned. | v0.3 candidate | Do not broaden v0.2 implementation scope for release infrastructure. |
@@ -52,6 +52,8 @@ Hosted providers may receive search queries, URLs, page content, documentation q
 Documentation and tests must name environment variables and placeholders only. They must not include real or realistic API keys, bearer tokens, OAuth tokens, bot tokens, webhook URLs, or local URLs with embedded secrets.
 
 Provider changes must preserve existing protections at trust boundaries, including private/internal URL blocking before page extraction and remote-channel identifier validation before remote question dispatch.
+
+For page extraction specifically, `JINA_BASE_URL` identifies a trusted local or self-hosted Reader service. The recommended maintained service boundary is the official OSS Jina Reader container running outside this agent container, commonly exposed to GSD as `http://127.0.0.1:3000`. Bind it to loopback or a trusted network only, because the Reader service can fetch arbitrary public URLs reachable from that service. Hosted Jina remains `JINA_API_KEY` scoped and explicit; Ollama Cloud web fetch remains explicit; tests mock these providers instead of requiring a live Reader service.
 
 ## Upstream Portability Rules
 
