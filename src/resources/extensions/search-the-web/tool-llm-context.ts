@@ -5,11 +5,14 @@
  * Unlike search-the-web → fetch_page (two steps), this returns pre-extracted,
  * relevance-scored page content in one API call.
  *
- * Supports two backends:
- * - Tavily: POST-based, client-side token budgeting via budgetContent()
- * - Brave: GET-based LLM Context API with server-side budgeting
+ * Supports SearXNG local composition plus explicit hosted compatibility paths:
+ * - SearXNG: local/self-hosted search + shared page extraction + budgetContent()
+ * - Tavily: POST-based hosted fallback, client-side token budgeting
+ * - Ollama Cloud: hosted web_search fallback with local budgeting
+ * - Brave: hosted LLM Context API with server-side budgeting
  *
- * Provider is selected by resolveSearchProvider() — same as tool-search.ts.
+ * Provider details are selected by resolveSearchProviderDetails() and then
+ * narrowed by the search_and_read local-first policy.
  *
  * Best for: "I need to know about X" — when you want content, not just links.
  * Use search-the-web when you want links/URLs to browse selectively.
@@ -33,7 +36,9 @@ import {
   getBraveApiKey,
   getSearxngBaseUrl,
   braveHeaders,
-  resolveSearchProvider,
+  resolveSearchProviderDetails,
+  type SearchProvider,
+  type SearchProviderResolution,
 } from "./provider.js";
 import {
   buildSearxngSearchUrl,
@@ -94,6 +99,9 @@ interface LLMContextDetails {
   error?: string;
   retryAfterMs?: number;
   provider?: 'tavily' | 'brave' | 'ollama' | 'searxng';
+  providerPreference?: 'tavily' | 'brave' | 'ollama' | 'searxng' | 'auto';
+  providerNotice?: string;
+  setupGuidance?: string;
 }
 
 // =============================================================================
@@ -111,6 +119,74 @@ contextCache.startPurgeInterval(60_000);
 /** Rough token estimate: ~4 chars per token for English text. */
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
+}
+
+function isHostedProvider(provider: SearchProvider | null): provider is 'tavily' | 'brave' | 'ollama' {
+  return provider === "tavily" || provider === "brave" || provider === "ollama";
+}
+
+function resolveLLMContextProviderPolicy(
+  resolution: SearchProviderResolution,
+): { provider: SearchProvider | null; setupGuidance?: string; notice?: string } {
+  if (resolution.preference === "auto") {
+    if (isHostedProvider(resolution.provider)) {
+      return {
+        provider: null,
+        setupGuidance: "No local search-and-read provider is configured. Set SEARXNG_BASE_URL for local/self-hosted SearXNG first. Hosted providers are available only when explicitly selected for search_and_read.",
+      };
+    }
+
+    return { provider: resolution.provider };
+  }
+
+  if (resolution.preference === "tavily") {
+    if (resolution.provider === "tavily") return { provider: "tavily" };
+    if (resolution.provider === "searxng" && resolution.notice) {
+      return { provider: "searxng", notice: resolution.notice };
+    }
+    if (resolution.provider === "brave" || resolution.provider === "ollama") {
+      return {
+        provider: null,
+        setupGuidance: "Selected Tavily is unavailable because TAVILY_API_KEY is not set. Set SEARXNG_BASE_URL for local/self-hosted search-and-read fallback, or configure TAVILY_API_KEY to use explicit Tavily.",
+      };
+    }
+    return { provider: null };
+  }
+
+  if (resolution.preference === "brave") {
+    if (resolution.provider === "brave") return { provider: "brave" };
+    if (resolution.provider === "searxng" && resolution.notice) {
+      return { provider: "searxng", notice: resolution.notice };
+    }
+    if (resolution.provider === "tavily" || resolution.provider === "ollama") {
+      return {
+        provider: null,
+        setupGuidance: "Selected Brave is unavailable because BRAVE_API_KEY is not set. Set SEARXNG_BASE_URL for local/self-hosted search-and-read fallback, or configure BRAVE_API_KEY to use explicit Brave.",
+      };
+    }
+    return { provider: null };
+  }
+
+  if (resolution.preference === "ollama") {
+    if (resolution.provider === "ollama") return { provider: "ollama" };
+    if (resolution.provider === "searxng" && resolution.notice) {
+      return { provider: "searxng", notice: resolution.notice };
+    }
+    if (resolution.provider === "tavily" || resolution.provider === "brave") {
+      return {
+        provider: null,
+        setupGuidance: "Selected Ollama Cloud is unavailable because OLLAMA_API_KEY is not set. Set SEARXNG_BASE_URL for local/self-hosted search-and-read fallback, or configure OLLAMA_API_KEY to use explicit Ollama Cloud.",
+      };
+    }
+    return { provider: null };
+  }
+
+  if (resolution.preference === "searxng") {
+    if (resolution.provider === "searxng") return { provider: "searxng" };
+    return { provider: null, setupGuidance: resolution.setupGuidance };
+  }
+
+  return { provider: null };
 }
 
 /**
@@ -408,12 +484,34 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
       // ------------------------------------------------------------------
       // Resolve search provider
       // ------------------------------------------------------------------
-      const provider = resolveSearchProvider();
+      const resolution = resolveSearchProviderDetails();
+      const policy = resolveLLMContextProviderPolicy(resolution);
+      const provider = policy.provider;
       if (!provider) {
+        const setupGuidance = policy.setupGuidance ?? resolution.setupGuidance;
+        if (setupGuidance) {
+          return {
+            content: [{ type: "text", text: `search_and_read unavailable: ${policy.setupGuidance ?? resolution.setupGuidance}` }],
+            isError: true,
+            details: {
+              errorKind: "auth_error",
+              error: setupGuidance,
+              query: params.query,
+              providerPreference: resolution.preference,
+              setupGuidance,
+            } satisfies Partial<LLMContextDetails>,
+          };
+        }
+
         return {
-          content: [{ type: "text", text: "search_and_read unavailable: No search provider is configured. Use secure_env_collect to set TAVILY_API_KEY, BRAVE_API_KEY, OLLAMA_API_KEY, or SEARXNG_BASE_URL." }],
+          content: [{ type: "text", text: "search_and_read unavailable: No search-and-read provider is configured. Set SEARXNG_BASE_URL for local/self-hosted SearXNG first, or explicitly configure hosted fallback keys TAVILY_API_KEY, BRAVE_API_KEY, or OLLAMA_API_KEY." }],
           isError: true,
-          details: { errorKind: "auth_error", error: "No search API key set" } satisfies Partial<LLMContextDetails>,
+          details: {
+            errorKind: "auth_error",
+            error: "No search-and-read provider configured",
+            query: params.query,
+            providerPreference: resolution.preference,
+          } satisfies Partial<LLMContextDetails>,
         };
       }
 
@@ -433,11 +531,12 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
           cached: true,
           tokenCount: cached.estimatedTokens,
         });
+        const outputWithNotice = resolution.notice ? `Notice: ${resolution.notice}\n\n${output}` : output;
 
-        const truncation = truncateHead(output, { maxLines: DEFAULT_MAX_LINES, maxBytes: DEFAULT_MAX_BYTES });
+        const truncation = truncateHead(outputWithNotice, { maxLines: DEFAULT_MAX_LINES, maxBytes: DEFAULT_MAX_BYTES });
         let content = truncation.content;
         if (truncation.truncated) {
-          const tempFile = await (pi as any).writeTempFile(output, { prefix: "llm-context-" });
+          const tempFile = await (pi as any).writeTempFile(outputWithNotice, { prefix: "llm-context-" });
           content += `\n\n[Truncated. Full content: ${tempFile}]`;
         }
 
@@ -451,6 +550,8 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
           threshold,
           maxTokens,
           provider,
+          providerPreference: resolution.preference,
+          ...(policy.notice ?? resolution.notice ? { providerNotice: policy.notice ?? resolution.notice } : {}),
         };
 
         return { content: [{ type: "text", text: content }], details };
@@ -536,6 +637,7 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
                 retryAfterMs: classified.retryAfterMs,
                 query: params.query,
                 provider,
+                providerPreference: resolution.preference,
               } satisfies Partial<LLMContextDetails>,
               isError: true,
             };
@@ -610,12 +712,13 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
         const output = formatLLMContext(params.query, result.grounding, result.sources, {
           tokenCount: result.estimatedTokens,
         });
+        const outputWithNotice = resolution.notice ? `Notice: ${resolution.notice}\n\n${output}` : output;
 
-        const truncation = truncateHead(output, { maxLines: DEFAULT_MAX_LINES, maxBytes: DEFAULT_MAX_BYTES });
+        const truncation = truncateHead(outputWithNotice, { maxLines: DEFAULT_MAX_LINES, maxBytes: DEFAULT_MAX_BYTES });
         let content = truncation.content;
 
         if (truncation.truncated) {
-          const tempFile = await (pi as any).writeTempFile(output, { prefix: "llm-context-" });
+          const tempFile = await (pi as any).writeTempFile(outputWithNotice, { prefix: "llm-context-" });
           content += `\n\n[Truncated. Full content: ${tempFile}]`;
         }
 
@@ -631,6 +734,8 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
           threshold,
           maxTokens,
           provider,
+          providerPreference: resolution.preference,
+          ...(policy.notice ?? resolution.notice ? { providerNotice: policy.notice ?? resolution.notice } : {}),
         };
 
         return { content: [{ type: "text", text: content }], details };
@@ -643,6 +748,7 @@ export function registerLLMContextTool(pi: ExtensionAPI) {
             error: classified.message,
             query: params.query,
             provider,
+            providerPreference: resolution.preference,
           } satisfies Partial<LLMContextDetails>,
           isError: true,
         };
