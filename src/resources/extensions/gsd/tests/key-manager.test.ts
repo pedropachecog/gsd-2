@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { AuthStorage } from "@gsd/pi-coding-agent";
 import {
   maskKey,
+  maskDisplayUrl,
   formatDuration,
   describeCredential,
   findProvider,
@@ -38,6 +39,15 @@ test("maskKey handles very short keys gracefully", () => {
 
 test("maskKey handles 12-char boundary", () => {
   assert.equal(maskKey("123456789012"), "1234***9012");
+});
+
+test("maskDisplayUrl redacts URL userinfo while preserving host details", () => {
+  assert.equal(
+    maskDisplayUrl("https://user:password@example.test:8443/reader"),
+    "https://***:***@example.test:8443/reader",
+  );
+  assert.equal(maskDisplayUrl("http://127.0.0.1:3000"), "http://127.0.0.1:3000/");
+  assert.equal(maskDisplayUrl("not a url"), "not a url");
 });
 
 // ─── formatDuration ─────────────────────────────────────────────────────────────
@@ -210,6 +220,21 @@ test("getAllKeyStatuses detects env var keys", () => {
       process.env.OPENAI_API_KEY = original;
     }
   }
+});
+
+test("getAllKeyStatuses redacts userinfo in stored base URLs", () => {
+  const auth = makeAuth({
+    "jina-base-url": {
+      type: "api_key",
+      key: "https://reader-user:reader-password@example.test:3000",
+    },
+  });
+
+  const statuses = getAllKeyStatuses(auth);
+  const jina = statuses.find((s) => s.provider.id === "jina-base-url");
+  assert.equal(jina?.configured, true);
+  assert.match(jina?.description ?? "", /Base URL \(https:\/\/\*\*\*:\*\*\*@example\.test:3000\/\)/);
+  assert.doesNotMatch(jina?.description ?? "", /reader-password/);
 });
 
 // ─── formatKeyDashboard ─────────────────────────────────────────────────────────

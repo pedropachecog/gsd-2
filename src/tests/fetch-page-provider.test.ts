@@ -372,6 +372,48 @@ test('registered fetch_page auto uses direct extraction without JINA_BASE_URL ev
   )
 })
 
+test('registered fetch_page cache preserves explicit missing-provider setup guidance', async () => {
+  await withPageEnv(
+    {
+      JINA_BASE_URL: undefined,
+      JINA_API_KEY: undefined,
+      OLLAMA_API_KEY: undefined,
+    },
+    async () => {
+      const { captured, restore } = mockFetch((url) => {
+        if (url === 'https://example.com/cache-guidance') {
+          return new Response(
+            directHtml('Cache Guidance', 'Direct extraction content is long enough for both cache identity paths to return useful content.'),
+            { status: 200, headers: { 'Content-Type': 'text/html' } },
+          )
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`)
+      })
+
+      try {
+        const autoResult = await executeRegisteredFetchPage({
+          url: 'https://example.com/cache-guidance',
+          maxChars: 8000,
+        })
+        assert.equal(autoResult.details.source, 'direct')
+        assert.equal(autoResult.details.providerWarning, undefined)
+
+        const hostedResult = await executeRegisteredFetchPage({
+          url: 'https://example.com/cache-guidance',
+          maxChars: 8000,
+          provider: 'jina-hosted',
+        })
+        assert.equal(hostedResult.details.source, 'direct')
+        assert.match(hostedResult.details.providerWarning, /Hosted Jina Reader is selected but JINA_API_KEY is not set/)
+        assert.equal(captured.length, 2)
+      } finally {
+        restore()
+      }
+    },
+  )
+})
+
 test('self-hosted Jina failure falls back to direct extraction only with structured warning', async () => {
   await withPageEnv(
     {

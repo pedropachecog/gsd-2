@@ -81,6 +81,24 @@ export function maskKey(key: string): string {
 }
 
 /**
+ * Redact URL userinfo before rendering base URLs in transcripts or logs.
+ */
+export function maskDisplayUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    if (url.username) url.username = "***";
+    if (url.password) url.password = "***";
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
+function displayCredentialValue(provider: ProviderInfo, value: string): string {
+  return provider.valueLabel === "Base URL" ? maskDisplayUrl(value) : maskKey(value);
+}
+
+/**
  * Format a duration in milliseconds to human-readable.
  */
 export function formatDuration(ms: number): string {
@@ -174,7 +192,7 @@ export function getAllKeyStatuses(auth: AuthStorage): KeyStatus[] {
         creds.length > 1
           ? `${creds.length} keys (round-robin)`
           : provider.valueLabel === "Base URL" && firstCred.type === "api_key"
-            ? `Base URL (${(firstCred as ApiKeyCredential).key})`
+            ? `Base URL (${maskDisplayUrl((firstCred as ApiKeyCredential).key)})`
             : describeCredential(firstCred);
       return {
         provider,
@@ -341,7 +359,7 @@ export async function handleAddKey(
     process.env[provider.envVar] = key;
   }
 
-  const displayValue = provider.valueLabel === "Base URL" ? key : maskKey(key);
+  const displayValue = displayCredentialValue(provider, key);
   ctx.ui.notify(`${provider.valueLabel ?? "Key"} saved for ${provider.label}: ${displayValue}`, "success");
   return true;
 }
@@ -657,10 +675,7 @@ export async function handleRotateKey(
   }
 
   // Show current key(s)
-  const currentDesc = apiKeyCreds.map((c) => maskKey(c.key)).join(", ");
-  const currentValueDesc = provider.valueLabel === "Base URL"
-    ? apiKeyCreds.map((c) => c.key).join(", ")
-    : currentDesc;
+  const currentValueDesc = apiKeyCreds.map((c) => displayCredentialValue(provider, c.key)).join(", ");
   ctx.ui.notify(`Current ${provider.valueLabel?.toLowerCase() ?? "key"}${apiKeyCreds.length > 1 ? "s" : ""}: ${currentValueDesc}`, "info");
 
   // Prompt for new key
@@ -723,7 +738,7 @@ export async function handleRotateKey(
     process.env[provider.envVar] = newKey;
   }
 
-  const displayValue = provider.valueLabel === "Base URL" ? newKey : maskKey(newKey);
+  const displayValue = displayCredentialValue(provider, newKey);
   ctx.ui.notify(`${provider.valueLabel ?? "Key"} rotated for ${provider.label}: ${displayValue}`, "success");
   return true;
 }

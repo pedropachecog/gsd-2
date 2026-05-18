@@ -470,9 +470,12 @@ export function registerFetchPageTool(pi: ExtensionAPI) {
       // ------------------------------------------------------------------
       // Cache lookup (full content cached, offset/truncation applied after)
       // ------------------------------------------------------------------
-      const providerCachePart = providerResolution.baseUrl
-        ? `${providerResolution.primary}:${providerResolution.baseUrl}`
-        : providerResolution.primary;
+      const providerCachePart = [
+        providerResolution.preference,
+        providerResolution.primary,
+        providerResolution.baseUrl ?? "",
+        providerResolution.setupGuidance ? "setup-guidance" : "",
+      ].join(":");
       const cacheKey = `${providerCachePart}:${url}|sel:${params.selector ?? ""}`;
       const cached = pageCache.get(cacheKey);
 
