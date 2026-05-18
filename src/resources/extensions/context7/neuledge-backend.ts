@@ -82,8 +82,7 @@ function parseNeuledgeListOutput(output: string): DocumentationLibrary[] {
 function matchesLibrary(lib: DocumentationLibrary, params: ResolveLibraryParams): boolean {
 	const haystack = normalizeSearchText(`${lib.id} ${lib.title} ${lib.description ?? ""}`);
 	const libraryName = normalizeSearchText(params.libraryName);
-	const query = normalizeSearchText(params.query);
-	return haystack.includes(libraryName) && (!query || haystack.includes(query));
+	return haystack.includes(libraryName);
 }
 
 function buildUnavailableMessage(detail?: string): string {
