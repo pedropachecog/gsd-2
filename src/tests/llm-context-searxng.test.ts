@@ -199,6 +199,205 @@ test("search_and_read uses SearXNG search results and fetches only the top maxUr
   );
 });
 
+test("search_and_read uses self-hosted Jina for SearXNG result pages when JINA_BASE_URL is configured", async () => {
+  await withSearchEnv(
+    {
+      BRAVE_API_KEY: "BSA-test-key",
+      TAVILY_API_KEY: "tvly-test-key",
+      OLLAMA_API_KEY: "ollama-test-key",
+      SEARXNG_BASE_URL: "http://localhost:8086",
+      JINA_BASE_URL: "http://127.0.0.1:3000",
+      JINA_API_KEY: "hosted-jina-key",
+    },
+    async () => {
+      const { captured, restore } = mockFetch((url, init) => {
+        if (
+          url.startsWith("https://r.jina.ai/") ||
+          url === "https://ollama.com/api/web_fetch" ||
+          url.includes("api.tavily.com") ||
+          url.includes("api.search.brave.com")
+        ) {
+          assert.fail(`hosted provider should not be fetched in SearXNG local-first auto mode: ${url}`);
+        }
+
+        if (url.startsWith("http://localhost:8086/search")) {
+          return new Response(JSON.stringify({
+            query: "typescript handbook self-hosted Jina",
+            results: [
+              {
+                url: "https://example.com/handbook",
+                title: "TypeScript Handbook",
+                content: "Handbook summary.",
+                score: 0.97,
+                publishedDate: "2025-01-10T10:00:00Z",
+              },
+              {
+                url: "https://example.com/getting-started",
+                title: "Getting Started",
+                content: "Getting started summary.",
+                score: 0.91,
+                publishedDate: "2025-01-09T10:00:00Z",
+              },
+              {
+                url: "https://example.com/deep-dive",
+                title: "Deep Dive",
+                content: "Deep dive summary.",
+                score: 0.88,
+                publishedDate: "2025-01-08T10:00:00Z",
+              },
+            ],
+          }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        if (url === "http://127.0.0.1:3000/https://example.com/handbook") {
+          const headers = init?.headers as Record<string, string>;
+          assert.equal(headers.Authorization, undefined);
+          return new Response(
+            "Title: TypeScript Handbook\nURL Source: https://example.com/handbook\n\nSelf-hosted Jina content for the TypeScript handbook with enough extracted text to pass budgeting.",
+            { status: 200, headers: { "Content-Type": "text/plain" } },
+          );
+        }
+
+        if (url === "http://127.0.0.1:3000/https://example.com/getting-started") {
+          const headers = init?.headers as Record<string, string>;
+          assert.equal(headers.Authorization, undefined);
+          return new Response(
+            "Title: Getting Started\nURL Source: https://example.com/getting-started\n\nSelf-hosted Jina content for getting started guidance with enough extracted text to pass budgeting.",
+            { status: 200, headers: { "Content-Type": "text/plain" } },
+          );
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`);
+      });
+
+      try {
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-searxng-self-hosted-jina",
+          {
+            query: "typescript handbook self-hosted Jina",
+            maxTokens: 2048,
+            maxUrls: 2,
+            threshold: "strict",
+            count: 10,
+          },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, undefined);
+        assert.equal(result.details.provider, "searxng");
+        assert.equal(result.details.providerPreference, "auto");
+        assert.equal(result.details.sourceCount, 2);
+
+        const fetchedUrls = captured.map((entry) => entry.url);
+        assert.ok(fetchedUrls.some((url) => url.startsWith("http://localhost:8086/search")));
+        assert.deepEqual(
+          fetchedUrls.filter((url) => url.startsWith("http://127.0.0.1:3000/")),
+          [
+            "http://127.0.0.1:3000/https://example.com/handbook",
+            "http://127.0.0.1:3000/https://example.com/getting-started",
+          ],
+        );
+        assert.equal(fetchedUrls.some((url) => url.startsWith("https://r.jina.ai/")), false);
+        assert.equal(fetchedUrls.some((url) => url === "https://ollama.com/api/web_fetch"), false);
+      } finally {
+        restore();
+      }
+    },
+  );
+});
+
+test("search_and_read uses direct extraction for SearXNG pages without JINA_BASE_URL even when hosted keys exist", async () => {
+  await withSearchEnv(
+    {
+      BRAVE_API_KEY: "BSA-test-key",
+      TAVILY_API_KEY: "tvly-test-key",
+      OLLAMA_API_KEY: "ollama-test-key",
+      SEARXNG_BASE_URL: "http://localhost:8086",
+      JINA_BASE_URL: undefined,
+      JINA_API_KEY: "hosted-jina-key",
+    },
+    async () => {
+      const { captured, restore } = mockFetch((url) => {
+        if (
+          url.startsWith("https://r.jina.ai/") ||
+          url === "https://ollama.com/api/web_fetch" ||
+          url.includes("api.tavily.com") ||
+          url.includes("api.search.brave.com")
+        ) {
+          assert.fail(`hosted provider should not be fetched in SearXNG direct auto mode: ${url}`);
+        }
+
+        if (url.startsWith("http://localhost:8086/search")) {
+          return new Response(JSON.stringify({
+            query: "typescript handbook direct",
+            results: [
+              {
+                url: "https://example.com/direct-handbook",
+                title: "Direct Handbook",
+                content: "Direct handbook summary.",
+                score: 0.97,
+              },
+            ],
+          }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        if (url === "https://example.com/direct-handbook") {
+          return new Response(
+            "<html><head><title>Direct Handbook</title></head><body><main><p>Direct extraction handles SearXNG page results when no self-hosted Jina base URL is configured, even if hosted keys are present.</p></main></body></html>",
+            { status: 200, headers: { "Content-Type": "text/html" } },
+          );
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`);
+      });
+
+      try {
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-searxng-direct-page-extraction",
+          {
+            query: "typescript handbook direct",
+            maxTokens: 2048,
+            maxUrls: 1,
+            threshold: "strict",
+            count: 10,
+          },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, undefined);
+        assert.equal(result.details.provider, "searxng");
+        assert.equal(result.details.sourceCount, 1);
+        assert.deepEqual(
+          captured.map((entry) => entry.url).filter((url) => !url.startsWith("http://localhost:8086/search")),
+          ["https://example.com/direct-handbook"],
+        );
+      } finally {
+        restore();
+      }
+    },
+  );
+});
+
 test("search_and_read skips private and internal SearXNG result URLs before extraction", async () => {
   await withSearchEnv(
     {
@@ -315,6 +514,112 @@ test("search_and_read skips private and internal SearXNG result URLs before extr
         restore();
       }
     }),
+  );
+});
+
+test("search_and_read skips private SearXNG result URLs before self-hosted or hosted page providers", async () => {
+  await withSearchEnv(
+    {
+      BRAVE_API_KEY: "BSA-test-key",
+      TAVILY_API_KEY: "tvly-test-key",
+      OLLAMA_API_KEY: "ollama-test-key",
+      SEARXNG_BASE_URL: "http://localhost:8086",
+      JINA_BASE_URL: "http://127.0.0.1:3000",
+      JINA_API_KEY: "hosted-jina-key",
+    },
+    async () => {
+      const { captured, restore } = mockFetch((url) => {
+        if (
+          url.includes("127.0.0.1:3000/http://localhost") ||
+          url.includes("127.0.0.1:3000/http://10.0.0.5") ||
+          url.includes("127.0.0.1:3000/http://169.254.169.254") ||
+          url.startsWith("http://localhost/admin") ||
+          url.startsWith("http://10.0.0.5/admin") ||
+          url.startsWith("http://169.254.169.254/latest/meta-data") ||
+          url.startsWith("https://r.jina.ai/") ||
+          url === "https://ollama.com/api/web_fetch"
+        ) {
+          assert.fail(`blocked SearXNG result URL should not reach any page extraction provider: ${url}`);
+        }
+
+        if (url.startsWith("http://localhost:8086/search")) {
+          return new Response(JSON.stringify({
+            query: "blocked private self-hosted pages",
+            results: [
+              {
+                url: "http://localhost/admin",
+                title: "Localhost Admin",
+                content: "Blocked localhost result.",
+                score: 0.99,
+              },
+              {
+                url: "http://10.0.0.5/admin",
+                title: "Private Admin",
+                content: "Blocked RFC1918 result.",
+                score: 0.98,
+              },
+              {
+                url: "http://169.254.169.254/latest/meta-data",
+                title: "Metadata",
+                content: "Blocked metadata result.",
+                score: 0.97,
+              },
+              {
+                url: "https://example.com/public-safe-page-self-hosted",
+                title: "Public Safe Page",
+                content: "Public safe summary.",
+                score: 0.96,
+              },
+            ],
+          }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        if (url === "http://127.0.0.1:3000/https://example.com/public-safe-page-self-hosted") {
+          return new Response(
+            "Title: Public Safe Page\nURL Source: https://example.com/public-safe-page-self-hosted\n\nPublic safe self-hosted Jina content is extracted after private SearXNG results are skipped.",
+            { status: 200, headers: { "Content-Type": "text/plain" } },
+          );
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`);
+      });
+
+      try {
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-searxng-blocked-self-hosted-result-urls",
+          {
+            query: "blocked private self-hosted pages",
+            maxTokens: 2048,
+            maxUrls: 4,
+            threshold: "strict",
+            count: 10,
+          },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, undefined);
+        assert.equal(result.details.provider, "searxng");
+        assert.equal(result.details.sourceCount, 1);
+
+        const fetchedUrls = captured.map((entry) => entry.url);
+        assert.deepEqual(
+          fetchedUrls.filter((url) => url.startsWith("http://127.0.0.1:3000/")),
+          ["http://127.0.0.1:3000/https://example.com/public-safe-page-self-hosted"],
+        );
+      } finally {
+        restore();
+      }
+    },
   );
 });
 
