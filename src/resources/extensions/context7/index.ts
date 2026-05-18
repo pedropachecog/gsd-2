@@ -1,136 +1,17 @@
-/**
- * Context7 Documentation Extension
- *
- * Replaces the context7 MCP server with a native pi extension.
- * Provides two tools for the LLM:
- *
- *   resolve_library   - Search for a library by name, returns candidates with metadata
- *   get_library_docs  - Fetch docs for a library ID, scoped to an optional query/topic
- *
- * API contract (verified against live API 2026-03-04):
- *   Search:  GET /api/v2/libs/search?libraryName=&query=  → { results: C7Library[] }
- *   Context: GET /api/v2/context?libraryId=&query=&tokens= → text/plain (markdown)
- *
- * Features:
- *   - Bearer auth via CONTEXT7_API_KEY env var (optional, increases rate limits)
- *   - In-session caching of search results and doc pages
- *   - Smart token budgeting (default 5000, configurable per call, max 10000)
- *   - Proper truncation guard so context is never overwhelmed
- *   - Custom TUI rendering for clean display in pi
- *
- * Setup:
- *   export CONTEXT7_API_KEY=your_key   (get one at context7.com/dashboard)
- */
-
 import type { ExtensionAPI } from "@gsd/pi-coding-agent";
-import {
-	DEFAULT_MAX_BYTES,
-	DEFAULT_MAX_LINES,
-	formatSize,
-	truncateHead,
-} from "@gsd/pi-coding-agent";
 import { Text } from "@gsd/pi-tui";
 import { Type } from "@sinclair/typebox";
-
-// ─── API types ────────────────────────────────────────────────────────────────
-
-/** Shape returned by GET /api/v2/libs/search */
-interface C7SearchResponse {
-	results: C7Library[];
-}
-
-interface C7Library {
-	id: string;
-	title: string;
-	description?: string;
-	branch?: string;
-	lastUpdateDate?: string;
-	state?: string;
-	totalTokens?: number;
-	totalSnippets?: number;
-	stars?: number;
-	trustScore?: number;
-	benchmarkScore?: number;
-	versions?: string[];
-}
+import type { DocumentationLibrary } from "./backend.js";
+import { createContext7Backend, getApiKey } from "./context7-backend.js";
+import { formatLibraryList } from "./format.js";
 
 // ─── In-session cache ─────────────────────────────────────────────────────────
 
 // Keyed by lowercased query string
-const searchCache = new Map<string, C7Library[]>();
+const searchCache = new Map<string, DocumentationLibrary[]>();
 
 // Keyed by `${libraryId}::${query ?? ""}::${tokens}`
 const docCache = new Map<string, string>();
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-const BASE_URL = "https://context7.com/api/v2";
-
-function getApiKey(): string | undefined {
-	return process.env.CONTEXT7_API_KEY;
-}
-
-function buildHeaders(): Record<string, string> {
-	const headers: Record<string, string> = {
-		"User-Agent": "pi-coding-agent/context7-extension",
-	};
-	const key = getApiKey();
-	if (key) headers["Authorization"] = `Bearer ${key}`;
-	return headers;
-}
-
-async function apiFetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
-	const res = await fetch(url, { headers: { ...buildHeaders(), Accept: "application/json" }, signal });
-	if (!res.ok) {
-		const body = await res.text().catch(() => "");
-		throw new Error(`Context7 API ${res.status}: ${body.slice(0, 300)}`);
-	}
-	return res.json();
-}
-
-async function apiFetchText(url: string, signal?: AbortSignal): Promise<string> {
-	const res = await fetch(url, { headers: { ...buildHeaders(), Accept: "text/plain" }, signal });
-	if (!res.ok) {
-		const body = await res.text().catch(() => "");
-		throw new Error(`Context7 API ${res.status}: ${body.slice(0, 300)}`);
-	}
-	return res.text();
-}
-
-/**
- * Format library search results into a compact, LLM-readable string.
- * Each library gets a block with the key signals for picking the best match.
- */
-function formatLibraryList(libs: C7Library[], query: string): string {
-	if (libs.length === 0) {
-		return `No libraries found for "${query}". Try a different name or spelling.`;
-	}
-
-	const lines: string[] = [
-		`Found ${libs.length} ${libs.length === 1 ? "library" : "libraries"} matching "${query}":\n`,
-	];
-
-	for (const lib of libs) {
-		let line = `• ${lib.title}  (ID: ${lib.id})`;
-		if (lib.description) line += `\n  ${lib.description}`;
-
-		const meta: string[] = [];
-		if (lib.trustScore !== undefined) meta.push(`trust: ${lib.trustScore}/10`);
-		if (lib.benchmarkScore !== undefined) meta.push(`benchmark: ${lib.benchmarkScore.toFixed(1)}`);
-		if (lib.totalSnippets !== undefined) meta.push(`${lib.totalSnippets.toLocaleString()} snippets`);
-		if (lib.totalTokens !== undefined) meta.push(`${(lib.totalTokens / 1000).toFixed(0)}k tokens`);
-		if (lib.lastUpdateDate) meta.push(`updated: ${lib.lastUpdateDate.split("T")[0]}`);
-		if (meta.length > 0) line += `\n  ${meta.join(" · ")}`;
-
-		lines.push(line);
-	}
-
-	lines.push(
-		"\nUse the ID (e.g. /websites/react_dev) with get_library_docs to fetch documentation.",
-	);
-
-	return lines.join("\n");
-}
 
 // ─── Tool details types ───────────────────────────────────────────────────────
 
@@ -154,6 +35,8 @@ interface DocsDetails {
 // ─── Extension ───────────────────────────────────────────────────────────────
 
 export default function (pi: ExtensionAPI) {
+	const context7 = createContext7Backend();
+
 	// ── resolve_library ──────────────────────────────────────────────────────
 
 	pi.registerTool({
@@ -198,14 +81,12 @@ export default function (pi: ExtensionAPI) {
 				};
 			}
 
-			const url = new URL(`${BASE_URL}/libs/search`);
-			url.searchParams.set("libraryName", params.libraryName);
-			if (params.query) url.searchParams.set("query", params.query);
-
-			let libs: C7Library[];
+			let libs: DocumentationLibrary[];
 			try {
-				const data = (await apiFetchJson(url.toString(), signal)) as C7SearchResponse;
-				libs = Array.isArray(data?.results) ? data.results : [];
+				libs = (await context7.resolveLibrary({
+					libraryName: params.libraryName,
+					query: params.query?.trim() || undefined,
+				}, signal)).libraries;
 			} catch (err: unknown) {
 				const msg = err instanceof Error ? err.message : String(err);
 				return {
@@ -305,14 +186,9 @@ export default function (pi: ExtensionAPI) {
 				};
 			}
 
-			const url = new URL(`${BASE_URL}/context`);
-			url.searchParams.set("libraryId", libraryId);
-			if (query) url.searchParams.set("query", query);
-			url.searchParams.set("tokens", String(tokens));
-
-			let rawText: string;
+			let docs;
 			try {
-				rawText = await apiFetchText(url.toString(), signal);
+				docs = await context7.getLibraryDocs({ libraryId, query, tokens }, signal);
 			} catch (err: unknown) {
 				const msg = err instanceof Error ? err.message : String(err);
 				return {
@@ -330,48 +206,17 @@ export default function (pi: ExtensionAPI) {
 				};
 			}
 
-			if (!rawText.trim()) {
-				const notFound = query
-					? `No documentation found for "${query}" in ${libraryId}. Try a broader query or different library ID.`
-					: `No documentation found for ${libraryId}. Try resolve_library to verify the library ID.`;
-				return {
-					content: [{ type: "text", text: notFound }],
-					details: {
-						libraryId,
-						query,
-						tokens,
-						cached: false,
-						truncated: false,
-						charCount: 0,
-					} as DocsDetails,
-				};
-			}
-
-			// Truncation guard — Context7 already respects the token budget, but be defensive
-			const truncation = truncateHead(rawText, {
-				maxLines: DEFAULT_MAX_LINES,
-				maxBytes: DEFAULT_MAX_BYTES,
-			});
-
-			let finalText = truncation.content;
-			if (truncation.truncated) {
-				finalText +=
-					`\n\n[Truncated: showing ${truncation.outputLines}/${truncation.totalLines} lines` +
-					` (${formatSize(truncation.outputBytes)} of ${formatSize(truncation.totalBytes)}).` +
-					` Use a more specific query to reduce output size.]`;
-			}
-
-			docCache.set(cacheKey, finalText);
+			docCache.set(cacheKey, docs.text);
 
 			return {
-				content: [{ type: "text", text: finalText }],
+				content: [{ type: "text", text: docs.text }],
 				details: {
 					libraryId,
 					query,
 					tokens,
 					cached: false,
-					truncated: truncation.truncated,
-					charCount: finalText.length,
+					truncated: docs.truncated ?? false,
+					charCount: docs.charCount ?? docs.text.length,
 				} as DocsDetails,
 			};
 		},
