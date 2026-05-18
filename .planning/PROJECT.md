@@ -25,10 +25,11 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 - ✓ Local-first fork policy and authoritative fork docs exist — validated in Phase 1: Local-First Fork Baseline
 - ✓ Paid/API-key/cloud dependency inventory exists with replacement classifications — validated in Phase 1: Local-First Fork Baseline
 - ✓ SearXNG is the preferred self-hosted web search path when configured, with hosted provider compatibility preserved — validated in Phase 2: SearXNG-First Search
+- ✓ Local search-and-read uses the local/self-hosted search path with hosted compatibility boundaries preserved — validated in Phase 3: Local Search and Read
+- ✓ Neuledge Context is the preferred local documentation backend, with Context7 preserved as optional hosted compatibility — validated in Phase 4: Neuledge Documentation Context
 
 ### Active
 
-- [ ] Add Neuledge Context support as the local-first documentation backend and keep Context7 as optional hosted compatibility.
 - [ ] Add self-hosted Jina Reader/page extraction support and make hosted page extraction opt-in.
 - [ ] Replace Brave LLM Context dependence with a local composition path: search provider -> page extraction -> local ranking/budgeting.
 - [ ] Make onboarding, key management, welcome/status surfaces present local/self-hosted setup first.
@@ -48,7 +49,7 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 
 ## Current State
 
-Phase 2 complete — web search now prefers configured SearXNG in auto mode, preserves explicit hosted provider choices, documents the fork delta, and has clean plus ambient SearXNG focused test coverage. Phase 3 is next: local search-and-read behavior.
+Phase 4 complete — documentation lookup now prefers local Neuledge Context when configured, preserves stable `resolve_library` and `get_library_docs` tool surfaces, keeps Context7 as optional hosted compatibility, and has live UAT evidence for local Neuledge plus Context7 fallback behavior. Phase 5 is next: self-hosted page extraction.
 
 ## Authoritative Fork Docs
 
@@ -96,10 +97,11 @@ Known paid/cloud surfaces to audit include Tavily, Brave Search, Brave LLM Conte
 |----------|-----------|---------|
 | Invalidate the previous roadmap | It was generated before the user clarified the fork direction. | ✓ Replaced by v0.2 planning |
 | Make local-first the fork identity | The fork exists to reduce dependence on paid APIs and hosted services. | ✓ Policy established in Phase 1; implementation pending |
-| Keep hosted providers as optional fallbacks | Some users may still want Brave, Tavily, Context7, hosted Jina, or hosted LLMs. | ✓ Search providers verified in Phase 2; other providers pending |
+| Keep hosted providers as optional fallbacks | Some users may still want Brave, Tavily, Context7, hosted Jina, or hosted LLMs. | ✓ Search providers verified in Phase 2; Context7 compatibility verified in Phase 4; other providers pending |
 | Prefer configured SearXNG in search auto mode | A configured self-hosted search service should win over hosted search defaults. | ✓ Validated in Phase 2 |
+| Prefer configured Neuledge Context in docs auto mode | A configured local documentation context should win over hosted docs lookup. | ✓ Validated in Phase 4 |
 | Keep voice out of scope | User explicitly said not to touch voice now. | ✓ Boundary set |
-| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | ✓ Merge discipline documented in Phase 1; implementation pending |
+| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | ✓ Merge discipline documented in Phase 1; search/docs adapters validated through Phase 4 |
 
 ## Evolution
 
@@ -119,4 +121,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current implementation state.
 
 ---
-*Last updated: 2026-05-13 after Phase 2 completion*
+*Last updated: 2026-05-18 after Phase 4 completion*
