@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { fetchOnePage, registerFetchPageTool } from '../resources/extensions/search-the-web/tool-fetch-page.ts'
+import { withSearchEnv } from './search-env-test-helpers.ts'
 
 const PAGE_ENV_KEYS = [
   "JINA_BASE_URL",
@@ -16,42 +17,7 @@ function withPageEnv<T>(
   vars: PageEnvVars,
   fn: () => T | Promise<T>,
 ): T | Promise<T> {
-  const originals: PageEnvVars = {}
-
-  for (const key of PAGE_ENV_KEYS) {
-    originals[key] = process.env[key]
-    delete process.env[key]
-  }
-
-  for (const key of PAGE_ENV_KEYS) {
-    const value = vars[key]
-    if (value !== undefined) {
-      process.env[key] = value
-    }
-  }
-
-  const restore = () => {
-    for (const key of PAGE_ENV_KEYS) {
-      const original = originals[key]
-      if (original === undefined) {
-        delete process.env[key]
-      } else {
-        process.env[key] = original
-      }
-    }
-  }
-
-  try {
-    const result = fn()
-    if (result && typeof (result as Promise<T>).then === "function") {
-      return (result as Promise<T>).finally(restore)
-    }
-    restore()
-    return result
-  } catch (error) {
-    restore()
-    throw error
-  }
+  return withSearchEnv(vars, fn)
 }
 
 function mockFetch(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
@@ -88,6 +54,21 @@ function createMockPI() {
     },
     writeTempFile: async (_content: string, _opts?: unknown) => "/tmp/fetch-page-out.txt",
   }
+}
+
+async function executeRegisteredFetchPage(params: Record<string, unknown>) {
+  const pi = createMockPI()
+  registerFetchPageTool(pi as any)
+  const tool = pi.getRegisteredTool()
+  assert.ok(tool, 'fetch_page tool should be registered')
+
+  return tool.execute(
+    'call-fetch-page-provider-matrix',
+    params,
+    new AbortController().signal,
+    () => {},
+    { ui: { notify() {} } },
+  )
 }
 
 test('auto uses self-hosted Jina when JINA_BASE_URL is configured', async () => {
@@ -276,6 +257,55 @@ test('fetchOnePage auto calls self-hosted Jina from JINA_BASE_URL without hosted
   )
 })
 
+test('registered fetch_page auto uses self-hosted Jina from JINA_BASE_URL and keeps content clean', async () => {
+  await withPageEnv(
+    {
+      JINA_BASE_URL: 'http://127.0.0.1:3000',
+      JINA_API_KEY: 'hosted-jina-key',
+      OLLAMA_API_KEY: 'ollama-key',
+    },
+    async () => {
+      const { captured, restore } = mockFetch((url, init) => {
+        if (url === 'http://127.0.0.1:3000/https://example.com/handbook') {
+          const headers = init?.headers as Record<string, string>
+          assert.equal(headers.Authorization, undefined)
+          assert.equal(headers.Accept, 'text/plain')
+          assert.equal(headers['X-Return-Format'], 'markdown')
+          return new Response(
+            'Title: Local Handbook\nURL Source: https://example.com/handbook\n\nSelf-hosted Jina extracted handbook content with enough useful text for the registered fetch_page result path.',
+            { status: 200, headers: { 'Content-Type': 'text/plain' } },
+          )
+        }
+
+        if (url.startsWith('https://r.jina.ai/') || url === 'https://ollama.com/api/web_fetch') {
+          assert.fail(`hosted provider should not be fetched in auto mode with JINA_BASE_URL: ${url}`)
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`)
+      })
+
+      try {
+        const result = await executeRegisteredFetchPage({
+          url: 'https://example.com/handbook',
+          maxChars: 8000,
+        })
+
+        assert.equal(result.isError, undefined)
+        assert.equal(result.details.source, 'self-hosted-jina')
+        assert.equal(captured[0].url, 'http://127.0.0.1:3000/https://example.com/handbook')
+        assert.equal(captured.length, 1)
+
+        const text = result.content[0]?.type === 'text' ? result.content[0].text : ''
+        assert.match(text, /Self-hosted Jina extracted handbook content/)
+        assert.doesNotMatch(text, /^Using self-hosted Jina/)
+        assert.doesNotMatch(text, /^Jina failed/)
+      } finally {
+        restore()
+      }
+    },
+  )
+})
+
 test('fetchOnePage auto uses direct extraction when JINA_BASE_URL is unset even with hosted keys', async () => {
   await withPageEnv(
     {
@@ -296,6 +326,45 @@ test('fetchOnePage auto uses direct extraction when JINA_BASE_URL is unset even 
         assert.equal(result.source, 'direct')
         assert.match(result.content, /Direct extraction content/)
         assert.deepEqual(captured.map((entry) => entry.url), ['https://example.com/direct'])
+      } finally {
+        restore()
+      }
+    },
+  )
+})
+
+test('registered fetch_page auto uses direct extraction without JINA_BASE_URL even when hosted keys exist', async () => {
+  await withPageEnv(
+    {
+      JINA_BASE_URL: undefined,
+      JINA_API_KEY: 'hosted-jina-key',
+      OLLAMA_API_KEY: 'ollama-key',
+    },
+    async () => {
+      const { captured, restore } = mockFetch((url) => {
+        if (url.startsWith('https://r.jina.ai/') || url === 'https://ollama.com/api/web_fetch') {
+          assert.fail(`hosted provider should not be fetched in auto direct mode: ${url}`)
+        }
+
+        if (url === 'https://example.com/handbook') {
+          return new Response(
+            directHtml('Direct Handbook', 'Direct extraction content is selected before any hosted provider even when dummy hosted credentials exist.'),
+            { status: 200, headers: { 'Content-Type': 'text/html' } },
+          )
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`)
+      })
+
+      try {
+        const result = await executeRegisteredFetchPage({
+          url: 'https://example.com/handbook',
+          maxChars: 8000,
+        })
+
+        assert.equal(result.isError, undefined)
+        assert.equal(result.details.source, 'direct')
+        assert.deepEqual(captured.map((entry) => entry.url), ['https://example.com/handbook'])
       } finally {
         restore()
       }
@@ -328,6 +397,54 @@ test('self-hosted Jina failure falls back to direct extraction only with structu
         assert.deepEqual(captured.map((entry) => entry.url), [
           'http://127.0.0.1:3000/https://example.com/fallback',
           'https://example.com/fallback',
+        ])
+      } finally {
+        restore()
+      }
+    },
+  )
+})
+
+test('registered fetch_page self-hosted Jina failure falls back to direct with details warning', async () => {
+  await withPageEnv(
+    {
+      JINA_BASE_URL: 'http://127.0.0.1:3000',
+      JINA_API_KEY: 'hosted-jina-key',
+      OLLAMA_API_KEY: 'ollama-key',
+    },
+    async () => {
+      const { captured, restore } = mockFetch((url) => {
+        if (url === 'http://127.0.0.1:3000/https://example.com/fallback-tool') {
+          return new Response('reader failed', { status: 500 })
+        }
+
+        if (url === 'https://example.com/fallback-tool') {
+          return new Response(
+            directHtml('Fallback Tool', 'Direct fallback content is returned after a self-hosted Jina failure without crossing hosted provider boundaries.'),
+            { status: 200, headers: { 'Content-Type': 'text/html' } },
+          )
+        }
+
+        if (url.startsWith('https://r.jina.ai/') || url === 'https://ollama.com/api/web_fetch') {
+          assert.fail(`hosted provider should not be fetched after self-hosted failure: ${url}`)
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`)
+      })
+
+      try {
+        const result = await executeRegisteredFetchPage({
+          url: 'https://example.com/fallback-tool',
+          maxChars: 8000,
+        })
+
+        assert.equal(result.isError, undefined)
+        assert.equal(result.details.source, 'direct')
+        assert.equal(result.details.jinaError, 'Jina HTTP 500')
+        assert.match(result.details.providerWarning, /Self-hosted Jina failed: Jina HTTP 500; used direct extraction\./)
+        assert.deepEqual(captured.map((entry) => entry.url), [
+          'http://127.0.0.1:3000/https://example.com/fallback-tool',
+          'https://example.com/fallback-tool',
         ])
       } finally {
         restore()
@@ -464,6 +581,82 @@ test('registered fetch_page passes provider parameter into fetchOnePage', async 
         assert.equal(captured[0].url, 'https://r.jina.ai/https://example.com/tool-provider')
       } finally {
         restore()
+      }
+    },
+  )
+})
+
+test('registered fetch_page explicit Ollama Cloud uses web_fetch only when provider is selected', async () => {
+  await withPageEnv(
+    {
+      JINA_BASE_URL: 'http://127.0.0.1:3000',
+      JINA_API_KEY: 'hosted-jina-key',
+      OLLAMA_API_KEY: 'ollama-key',
+    },
+    async () => {
+      const { captured, restore } = mockFetch((url, init) => {
+        if (url === 'https://ollama.com/api/web_fetch') {
+          assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer ollama-key')
+          assert.equal(JSON.parse(String(init?.body)).url, 'https://example.com/tool-ollama')
+          return new Response(JSON.stringify({
+            title: 'Tool Ollama Cloud',
+            content: 'Explicit Ollama Cloud provider content returned through the registered fetch_page tool path.',
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`)
+      })
+
+      try {
+        const result = await executeRegisteredFetchPage({
+          url: 'https://example.com/tool-ollama',
+          maxChars: 8000,
+          provider: 'ollama-cloud',
+        })
+
+        assert.equal(result.isError, undefined)
+        assert.equal(result.details.source, 'ollama-cloud')
+        assert.deepEqual(captured.map((entry) => entry.url), ['https://ollama.com/api/web_fetch'])
+      } finally {
+        restore()
+      }
+    },
+  )
+})
+
+test('registered fetch_page blocks private URLs before any provider dispatch', async () => {
+  await withPageEnv(
+    {
+      JINA_BASE_URL: 'http://127.0.0.1:3000',
+      JINA_API_KEY: 'hosted-jina-key',
+      OLLAMA_API_KEY: 'ollama-key',
+    },
+    async () => {
+      const blockedUrls = [
+        'http://localhost/admin',
+        'http://10.0.0.5/admin',
+        'http://169.254.169.254/latest/meta-data',
+      ]
+
+      for (const blockedUrl of blockedUrls) {
+        const { captured, restore } = mockFetch((url) => {
+          assert.fail(`blocked URL should not reach any extraction provider: ${url}`)
+        })
+
+        try {
+          const result = await executeRegisteredFetchPage({
+            url: blockedUrl,
+            maxChars: 8000,
+            provider: 'jina-hosted',
+          })
+
+          assert.equal(result.isError, true)
+          assert.equal(result.details.error, 'SSRF blocked')
+          assert.equal(result.details.url, blockedUrl)
+          assert.equal(captured.length, 0)
+        } finally {
+          restore()
+        }
       }
     },
   )
