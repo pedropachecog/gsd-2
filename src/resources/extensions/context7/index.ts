@@ -11,6 +11,7 @@ import {
 	resolveDocumentationBackendDetails,
 } from "./backend.js";
 import { createContext7Backend, getApiKey } from "./context7-backend.js";
+import { registerDocsBackendCommand } from "./command-docs-backend.js";
 import { formatLibraryList } from "./format.js";
 import { createNeuledgeBackend } from "./neuledge-backend.js";
 
@@ -64,6 +65,8 @@ function getAdapter(
 // ─── Extension ───────────────────────────────────────────────────────────────
 
 export default function (pi: ExtensionAPI) {
+	registerDocsBackendCommand(pi);
+
 	const context7 = createContext7Backend();
 	const neuledge = createNeuledgeBackend();
 

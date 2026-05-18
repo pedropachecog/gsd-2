@@ -26,7 +26,8 @@ export const TOOL_KEYS: readonly ToolKeyConfig[] = [
   { id: "tavily",   env: "TAVILY_API_KEY",   label: "Tavily Search",     hint: "tavily.com/app/api-keys" },
   { id: "brave",    env: "BRAVE_API_KEY",     label: "Brave Search",      hint: "brave.com/search/api" },
   { id: "searxng",  env: "SEARXNG_BASE_URL",  label: "SearXNG",           hint: "base URL, e.g. http://localhost:8086", inputLabel: "Base URL" },
-  { id: "context7", env: "CONTEXT7_API_KEY",  label: "Context7 Docs",     hint: "context7.com/dashboard" },
+  { id: "neuledge", env: "NEULEDGE_CONTEXT_BIN", label: "Neuledge Context", hint: "local context CLI path", inputLabel: "CLI path" },
+  { id: "context7", env: "CONTEXT7_API_KEY",  label: "Context7 Docs (hosted optional)", hint: "context7.com/dashboard" },
   { id: "jina",     env: "JINA_API_KEY",      label: "Jina Page Extract", hint: "jina.ai/api" },
   { id: "groq",     env: "GROQ_API_KEY",      label: "Groq Voice",        hint: "console.groq.com" },
 ];

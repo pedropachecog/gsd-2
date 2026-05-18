@@ -52,7 +52,8 @@ export const PROVIDER_REGISTRY: ProviderInfo[] = [
   { id: "azure-openai-responses", label: "Azure OpenAI",      category: "llm", envVar: "AZURE_OPENAI_API_KEY" },
 
   // Tool Keys
-  { id: "context7",  label: "Context7 Docs",     category: "tool", envVar: "CONTEXT7_API_KEY",  dashboardUrl: "context7.com/dashboard" },
+  { id: "neuledge",  label: "Neuledge Context",  category: "tool", envVar: "NEULEDGE_CONTEXT_BIN", valueLabel: "CLI path" },
+  { id: "context7",  label: "Context7 Docs (hosted optional)", category: "tool", envVar: "CONTEXT7_API_KEY",  dashboardUrl: "context7.com/dashboard" },
   { id: "jina",      label: "Jina Page Extract",  category: "tool", envVar: "JINA_API_KEY",      dashboardUrl: "jina.ai/api" },
 
   // Search Providers
