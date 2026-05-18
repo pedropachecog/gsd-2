@@ -1,9 +1,18 @@
 import type { ExtensionAPI } from "@gsd/pi-coding-agent";
 import { Text } from "@gsd/pi-tui";
 import { Type } from "@sinclair/typebox";
-import type { DocumentationLibrary } from "./backend.js";
+import type {
+	DocumentationBackendAdapter,
+	DocumentationBackendPreference,
+	DocumentationLibrary,
+} from "./backend.js";
+import {
+	getNeuledgeContextBin,
+	resolveDocumentationBackendDetails,
+} from "./backend.js";
 import { createContext7Backend, getApiKey } from "./context7-backend.js";
 import { formatLibraryList } from "./format.js";
+import { createNeuledgeBackend } from "./neuledge-backend.js";
 
 // ─── In-session cache ─────────────────────────────────────────────────────────
 
@@ -19,6 +28,9 @@ interface ResolveDetails {
 	query: string;
 	resultCount: number;
 	cached: boolean;
+	backend?: string;
+	preference?: DocumentationBackendPreference;
+	notice?: string;
 	error?: string;
 }
 
@@ -29,13 +41,31 @@ interface DocsDetails {
 	cached: boolean;
 	truncated: boolean;
 	charCount: number;
+	backend?: string;
+	preference?: DocumentationBackendPreference;
+	notice?: string;
 	error?: string;
+}
+
+const CONTEXT7_FALLBACK_NOTICE = "Selected Context7 is unavailable; using local Neuledge from NEULEDGE_CONTEXT_BIN.";
+
+function clampTokens(tokens?: number): number {
+	return Math.min(Math.max(tokens ?? 5000, 500), 10000);
+}
+
+function getAdapter(
+	backend: "context7" | "neuledge",
+	context7: DocumentationBackendAdapter,
+	neuledge: DocumentationBackendAdapter,
+): DocumentationBackendAdapter {
+	return backend === "neuledge" ? neuledge : context7;
 }
 
 // ─── Extension ───────────────────────────────────────────────────────────────
 
 export default function (pi: ExtensionAPI) {
 	const context7 = createContext7Backend();
+	const neuledge = createNeuledgeBackend();
 
 	// ── resolve_library ──────────────────────────────────────────────────────
 
@@ -64,10 +94,37 @@ export default function (pi: ExtensionAPI) {
 						"Optional: the user's question or topic. Improves search ranking. E.g. 'how do I use server actions?'",
 				}),
 			),
+			backend: Type.Optional(
+				Type.Union([
+					Type.Literal("neuledge"),
+					Type.Literal("context7"),
+					Type.Literal("auto"),
+				], {
+					description: "Optional diagnostics override for documentation backend selection.",
+				}),
+			),
 		}),
 
 		async execute(_toolCallId, params, signal, _onUpdate, _ctx) {
-			const cacheKey = params.libraryName.toLowerCase().trim();
+			const resolution = resolveDocumentationBackendDetails(params.backend);
+			if (!resolution.backend) {
+				const msg = resolution.setupGuidance ?? "No documentation backend is configured.";
+				return {
+					content: [{ type: "text", text: msg }],
+					isError: true,
+					details: {
+						query: params.libraryName,
+						resultCount: 0,
+						cached: false,
+						preference: resolution.preference,
+						notice: resolution.notice,
+						error: msg,
+					} as ResolveDetails,
+				};
+			}
+
+			let activeBackend = resolution.backend;
+			const cacheKey = `${activeBackend}::${params.libraryName.toLowerCase().trim()}::${params.query?.trim() ?? ""}`;
 
 			if (searchCache.has(cacheKey)) {
 				const cached = searchCache.get(cacheKey)!;
@@ -77,30 +134,76 @@ export default function (pi: ExtensionAPI) {
 						query: params.libraryName,
 						resultCount: cached.length,
 						cached: true,
+						backend: activeBackend,
+						preference: resolution.preference,
+						notice: resolution.notice,
 					} as ResolveDetails,
 				};
 			}
 
 			let libs: DocumentationLibrary[];
+			let notice = resolution.notice;
 			try {
-				libs = (await context7.resolveLibrary({
+				libs = (await getAdapter(activeBackend, context7, neuledge).resolveLibrary({
 					libraryName: params.libraryName,
 					query: params.query?.trim() || undefined,
 				}, signal)).libraries;
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : String(err);
-				return {
-					content: [{ type: "text", text: `Context7 search failed: ${msg}` }],
-					isError: true,
-					details: { query: params.libraryName, resultCount: 0, cached: false, error: msg } as ResolveDetails,
-				};
+				if (resolution.preference === "context7" && getNeuledgeContextBin()) {
+					activeBackend = "neuledge";
+					notice = CONTEXT7_FALLBACK_NOTICE;
+					try {
+						libs = (await neuledge.resolveLibrary({
+							libraryName: params.libraryName,
+							query: params.query?.trim() || undefined,
+						}, signal)).libraries;
+					} catch (fallbackErr: unknown) {
+						const msg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+						return {
+							content: [{ type: "text", text: `Documentation search failed: ${msg}` }],
+							isError: true,
+							details: {
+								query: params.libraryName,
+								resultCount: 0,
+								cached: false,
+								backend: activeBackend,
+								preference: resolution.preference,
+								notice,
+								error: msg,
+							} as ResolveDetails,
+						};
+					}
+				} else {
+					const msg = err instanceof Error ? err.message : String(err);
+					return {
+						content: [{ type: "text", text: `Documentation search failed: ${msg}` }],
+						isError: true,
+						details: {
+							query: params.libraryName,
+							resultCount: 0,
+							cached: false,
+							backend: activeBackend,
+							preference: resolution.preference,
+							notice,
+							error: msg,
+						} as ResolveDetails,
+					};
+				}
 			}
 
-			searchCache.set(cacheKey, libs);
+			const finalCacheKey = `${activeBackend}::${params.libraryName.toLowerCase().trim()}::${params.query?.trim() ?? ""}`;
+			searchCache.set(finalCacheKey, libs);
 
 			return {
 				content: [{ type: "text", text: formatLibraryList(libs, params.libraryName) }],
-				details: { query: params.libraryName, resultCount: libs.length, cached: false } as ResolveDetails,
+				details: {
+					query: params.libraryName,
+					resultCount: libs.length,
+					cached: false,
+					backend: activeBackend,
+					preference: resolution.preference,
+					notice,
+				} as ResolveDetails,
 			};
 		},
 
@@ -113,13 +216,15 @@ export default function (pi: ExtensionAPI) {
 
 		renderResult(result, { isPartial }, theme) {
 			const d = result.details as ResolveDetails | undefined;
-			if (isPartial) return new Text(theme.fg("warning", "Searching Context7..."), 0, 0);
+			if (isPartial) return new Text(theme.fg("warning", "Searching documentation..."), 0, 0);
 			if ((result as any).isError || d?.error) {
 				return new Text(theme.fg("error", `Error: ${d?.error ?? "unknown"}`), 0, 0);
 			}
 			let text = theme.fg("success", `${d?.resultCount ?? 0} ${d?.resultCount === 1 ? "library" : "libraries"} found`);
 			if (d?.cached) text += theme.fg("dim", " (cached)");
 			text += theme.fg("dim", ` for "${d?.query}"`);
+			if (d?.backend) text += theme.fg("dim", ` · ${d.backend}`);
+			if (d?.notice) text += theme.fg("warning", ` · ${d.notice}`);
 			return new Text(text, 0, 0);
 		},
 	});
@@ -159,17 +264,46 @@ export default function (pi: ExtensionAPI) {
 					maximum: 10000,
 				}),
 			),
+			backend: Type.Optional(
+				Type.Union([
+					Type.Literal("neuledge"),
+					Type.Literal("context7"),
+					Type.Literal("auto"),
+				], {
+					description: "Optional diagnostics override for documentation backend selection.",
+				}),
+			),
 		}),
 
 		async execute(_toolCallId, params, signal, _onUpdate, _ctx) {
-			const tokens = Math.min(Math.max(params.tokens ?? 5000, 500), 10000);
+			const tokens = clampTokens(params.tokens);
 			// Strip accidental leading @ that some models inject
 			const libraryId = params.libraryId.startsWith("@")
 				? params.libraryId.slice(1)
 				: params.libraryId;
 			const query = params.query?.trim() || undefined;
+			const resolution = resolveDocumentationBackendDetails(params.backend);
+			if (!resolution.backend) {
+				const msg = resolution.setupGuidance ?? "No documentation backend is configured.";
+				return {
+					content: [{ type: "text", text: msg }],
+					isError: true,
+					details: {
+						libraryId,
+						query,
+						tokens,
+						cached: false,
+						truncated: false,
+						charCount: 0,
+						preference: resolution.preference,
+						notice: resolution.notice,
+						error: msg,
+					} as DocsDetails,
+				};
+			}
 
-			const cacheKey = `${libraryId}::${query ?? ""}::${tokens}`;
+			let activeBackend = resolution.backend;
+			const cacheKey = `${activeBackend}::${libraryId}::${query ?? ""}::${tokens}`;
 
 			if (docCache.has(cacheKey)) {
 				const cached = docCache.get(cacheKey)!;
@@ -182,31 +316,65 @@ export default function (pi: ExtensionAPI) {
 						cached: true,
 						truncated: false,
 						charCount: cached.length,
+						backend: activeBackend,
+						preference: resolution.preference,
+						notice: resolution.notice,
 					} as DocsDetails,
 				};
 			}
 
 			let docs;
+			let notice = resolution.notice;
 			try {
-				docs = await context7.getLibraryDocs({ libraryId, query, tokens }, signal);
+				docs = await getAdapter(activeBackend, context7, neuledge).getLibraryDocs({ libraryId, query, tokens }, signal);
 			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : String(err);
-				return {
-					content: [{ type: "text", text: `Context7 doc fetch failed: ${msg}` }],
-					isError: true,
-					details: {
-						libraryId,
-						query,
-						tokens,
-						cached: false,
-						truncated: false,
-						charCount: 0,
-						error: msg,
-					} as DocsDetails,
-				};
+				if (resolution.preference === "context7" && getNeuledgeContextBin()) {
+					activeBackend = "neuledge";
+					notice = CONTEXT7_FALLBACK_NOTICE;
+					try {
+						docs = await neuledge.getLibraryDocs({ libraryId, query, tokens }, signal);
+					} catch (fallbackErr: unknown) {
+						const msg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+						return {
+							content: [{ type: "text", text: `Documentation fetch failed: ${msg}` }],
+							isError: true,
+							details: {
+								libraryId,
+								query,
+								tokens,
+								cached: false,
+								truncated: false,
+								charCount: 0,
+								backend: activeBackend,
+								preference: resolution.preference,
+								notice,
+								error: msg,
+							} as DocsDetails,
+						};
+					}
+				} else {
+					const msg = err instanceof Error ? err.message : String(err);
+					return {
+						content: [{ type: "text", text: `Documentation fetch failed: ${msg}` }],
+						isError: true,
+						details: {
+							libraryId,
+							query,
+							tokens,
+							cached: false,
+							truncated: false,
+							charCount: 0,
+							backend: activeBackend,
+							preference: resolution.preference,
+							notice,
+							error: msg,
+						} as DocsDetails,
+					};
+				}
 			}
 
-			docCache.set(cacheKey, docs.text);
+			const finalCacheKey = `${activeBackend}::${libraryId}::${query ?? ""}::${tokens}`;
+			docCache.set(finalCacheKey, docs.text);
 
 			return {
 				content: [{ type: "text", text: docs.text }],
@@ -217,6 +385,9 @@ export default function (pi: ExtensionAPI) {
 					cached: false,
 					truncated: docs.truncated ?? false,
 					charCount: docs.charCount ?? docs.text.length,
+					backend: activeBackend,
+					preference: resolution.preference,
+					notice,
 				} as DocsDetails,
 			};
 		},
@@ -241,8 +412,10 @@ export default function (pi: ExtensionAPI) {
 			text += theme.fg("dim", ` · ${d?.tokens ?? 5000} token budget`);
 			if (d?.cached) text += theme.fg("dim", " · cached");
 			if (d?.truncated) text += theme.fg("warning", " · truncated");
+			if (d?.backend) text += theme.fg("dim", ` · ${d.backend}`);
 			text += theme.fg("dim", ` · ${d?.libraryId}`);
 			if (d?.query) text += theme.fg("dim", ` — "${d.query}"`);
+			if (d?.notice) text += theme.fg("warning", ` · ${d.notice}`);
 
 			if (expanded) {
 				const content = result.content[0];
@@ -269,7 +442,7 @@ export default function (pi: ExtensionAPI) {
 	// ── Startup notification ─────────────────────────────────────────────────
 
 	pi.on("session_start", async (_event, ctx) => {
-		if (!getApiKey()) {
+		if (!getApiKey() && !getNeuledgeContextBin()) {
 			ctx.ui.notify(
 				"Context7: No CONTEXT7_API_KEY set. Using free tier (1000 req/month limit). " +
 				"Set CONTEXT7_API_KEY for higher limits.",
