@@ -67,11 +67,12 @@ Plans:
   2. Page extraction is shared with `fetch_page`.
   3. Content budgeting/ranking/caching remains compatible with existing output contracts.
   4. Brave LLM Context is retained only as explicit hosted fallback.
-**Plans**: 2 plans
+**Plans**: 3 plans
 
 Plans:
 - [x] 03-01: Refine SearXNG-backed search-and-read pipeline and provider messaging.
 - [x] 03-02: Add focused tests for local context composition and hosted fallback boundaries.
+- [ ] 03-03: Close private/internal URL guard gap in shared page extraction.
 
 ### Phase 4: Neuledge Documentation Context
 **Goal**: Library documentation lookups work through local Neuledge Context instead of requiring Context7.
@@ -149,7 +150,7 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 |-------|----------------|--------|-----------|
 | 1. Local-First Fork Baseline | 2/2 | Complete | 2026-05-12 |
 | 2. SearXNG-First Search | 3/3 | Complete | 2026-05-13 |
-| 3. Local Search-And-Read | 2/2 | Complete   | 2026-05-18 |
+| 3. Local Search-And-Read | 2/3 | Gap closure planned | - |
 | 4. Neuledge Documentation Context | 0/3 | Not started | - |
 | 5. Self-Hosted Page Extraction | 0/3 | Not started | - |
 | 6. Local-First Onboarding And Provider UX | 0/3 | Not started | - |
