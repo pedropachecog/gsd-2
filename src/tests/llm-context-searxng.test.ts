@@ -199,6 +199,125 @@ test("search_and_read uses SearXNG search results and fetches only the top maxUr
   );
 });
 
+test("search_and_read skips private and internal SearXNG result URLs before extraction", async () => {
+  await withSearchEnv(
+    {
+      BRAVE_API_KEY: undefined,
+      TAVILY_API_KEY: undefined,
+      OLLAMA_API_KEY: undefined,
+      SEARXNG_BASE_URL: "http://localhost:8086",
+    },
+    async () => withJinaEnv(undefined, async () => {
+      const { captured, restore } = mockFetch((url) => {
+        if (
+          url.includes("r.jina.ai/http://localhost") ||
+          url.includes("r.jina.ai/http://10.0.0.5") ||
+          url.includes("r.jina.ai/http://192.168.1.10") ||
+          url.includes("r.jina.ai/http://169.254.169.254") ||
+          url.startsWith("http://localhost/admin") ||
+          url.startsWith("http://10.0.0.5/admin") ||
+          url.startsWith("http://192.168.1.10/status") ||
+          url.startsWith("http://169.254.169.254/latest/meta-data/")
+        ) {
+          assert.fail(`blocked SearXNG result URL should not be extracted: ${url}`);
+        }
+
+        if (url.startsWith("http://localhost:8086/search")) {
+          return new Response(JSON.stringify({
+            query: "blocked searxng result urls",
+            results: [
+              {
+                url: "http://localhost/admin",
+                title: "Localhost Admin",
+                content: "Blocked localhost result.",
+                score: 0.99,
+              },
+              {
+                url: "http://10.0.0.5/admin",
+                title: "Private Admin",
+                content: "Blocked RFC1918 result.",
+                score: 0.98,
+              },
+              {
+                url: "http://192.168.1.10/status",
+                title: "Private Status",
+                content: "Blocked LAN result.",
+                score: 0.97,
+              },
+              {
+                url: "http://169.254.169.254/latest/meta-data/",
+                title: "Metadata",
+                content: "Blocked metadata result.",
+                score: 0.96,
+              },
+              {
+                url: "https://example.com/public-safe-page",
+                title: "Public Safe Page",
+                content: "Public safe summary.",
+                score: 0.95,
+              },
+            ],
+          }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        if (url === "https://r.jina.ai/https://example.com/public-safe-page") {
+          return new Response(
+            "Title: Public Safe Page\nURL Source: https://example.com/public-safe-page\n\nPublic Safe Page content is available from a public example domain and contains enough safe readable text to satisfy extraction thresholds.",
+            { status: 200, headers: { "Content-Type": "text/plain" } },
+          );
+        }
+
+        assert.fail(`unexpected fetch URL: ${url}`);
+      });
+
+      try {
+        const pi = createMockPI();
+        registerLLMContextTool(pi as any);
+        const tool = pi.getRegisteredTool();
+        assert.ok(tool, "search_and_read tool should be registered");
+
+        const result = await tool.execute(
+          "call-searxng-blocked-result-urls",
+          {
+            query: "blocked searxng result urls",
+            maxTokens: 2048,
+            maxUrls: 5,
+            threshold: "strict",
+            count: 10,
+          },
+          new AbortController().signal,
+          () => {},
+          { ui: { notify() {} } },
+        );
+
+        assert.equal(result.isError, undefined);
+        assert.equal(result.details.provider, "searxng");
+        assert.equal(result.details.providerPreference, "auto");
+        assert.equal(result.details.sourceCount, 1);
+
+        const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+        assert.match(text, /Public Safe Page/);
+        assert.doesNotMatch(text, /localhost/);
+        assert.doesNotMatch(text, /10\.0\.0\.5/);
+        assert.doesNotMatch(text, /192\.168\.1\.10/);
+        assert.doesNotMatch(text, /169\.254\.169\.254/);
+
+        const fetchedUrls = captured.map((entry) => entry.url);
+        assert.ok(fetchedUrls.some((url) => url.startsWith("http://localhost:8086/search")));
+        assert.deepEqual(
+          fetchedUrls.filter((url) => url.startsWith("https://r.jina.ai/")),
+          ["https://r.jina.ai/https://example.com/public-safe-page"],
+        );
+      } finally {
+        restore();
+      }
+    }),
+  );
+});
+
 test("search_and_read explicit SearXNG without SEARXNG_BASE_URL returns setup guidance and no hosted fallback", async () => {
   await withSearchEnv(
     {
