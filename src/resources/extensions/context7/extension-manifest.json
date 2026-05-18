@@ -1,8 +1,8 @@
 {
   "id": "context7",
-  "name": "Context7",
+  "name": "Documentation Context",
   "version": "1.0.0",
-  "description": "Fetch up-to-date library documentation and code examples from Context7",
+  "description": "Fetch library documentation through the configured docs backend, preferring local Neuledge Context in auto mode",
   "tier": "bundled",
   "requires": { "platform": ">=2.29.0" },
   "provides": {

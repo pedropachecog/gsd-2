@@ -64,7 +64,7 @@ function withDocsEnv<T>(
 	}
 }
 
-test("resolve_library and get_library_docs keep Context7 compatibility parameter names", async () => {
+test("resolve_library and get_library_docs keep documentation tool parameter names", async () => {
 	const registerContext7 = (await import("../resources/extensions/context7/index.ts")).default;
 	const pi = createMockPi();
 	registerContext7(pi as ExtensionAPI);

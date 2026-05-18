@@ -64,6 +64,9 @@ export interface DocumentationBackendAdapter {
 
 const VALID_PREFERENCES = new Set<string>(["neuledge", "context7", "auto"]);
 const PREFERENCE_KEY = "documentation_backend";
+const NEULEDGE_SETUP_GUIDANCE =
+	"Neuledge Context is not configured. Set NEULEDGE_CONTEXT_BIN to your local Neuledge context executable. " +
+	"Auto documentation lookup stays local-first and does not use hosted Context7 unless you explicitly select documentation_backend=context7.";
 
 function toDocumentationBackendPreference(value: string | undefined): DocumentationBackendPreference | null {
 	const trimmed = value?.trim();
@@ -99,6 +102,9 @@ function resolveEffectivePreference(
 	overridePreference?: string,
 	authPath?: string,
 ): DocumentationBackendPreference {
+	const override = toDocumentationBackendPreference(overridePreference);
+	if (override) return override;
+
 	const envPreference = toDocumentationBackendPreference(process.env.DOCUMENTATION_BACKEND);
 	if (envPreference) return envPreference;
 
@@ -108,7 +114,7 @@ function resolveEffectivePreference(
 	const storedPreference = getDocumentationBackendPreference(authPath);
 	if (storedPreference !== "auto") return storedPreference;
 
-	return toDocumentationBackendPreference(overridePreference) ?? "auto";
+	return "auto";
 }
 
 export function resolveDocumentationBackendDetails(
@@ -120,7 +126,11 @@ export function resolveDocumentationBackendDetails(
 
 	if (pref === "auto") {
 		if (hasNeuledge) return { preference: pref, backend: "neuledge" };
-		return { preference: pref, backend: "context7" };
+		return {
+			preference: pref,
+			backend: null,
+			setupGuidance: NEULEDGE_SETUP_GUIDANCE,
+		};
 	}
 
 	if (pref === "neuledge") {

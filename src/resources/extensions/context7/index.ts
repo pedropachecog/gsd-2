@@ -76,14 +76,16 @@ export default function (pi: ExtensionAPI) {
 		name: "resolve_library",
 		label: "Resolve Library",
 		description:
-			"Search the Context7 library catalogue by name and return matching libraries with metadata. " +
+			"Search the configured documentation backend by library name. " +
+			"Auto mode uses local Neuledge Context when NEULEDGE_CONTEXT_BIN is configured; hosted Context7 is only used when explicitly selected. " +
 			"Use this to find the correct library ID before fetching documentation. " +
-			"Results are ranked by trustScore (0–10) and benchmarkScore — prefer the highest. " +
+			"Hosted Context7 results may include trustScore (0-10) and benchmarkScore; prefer the highest when present. " +
 			"If you already have a library ID (e.g. /vercel/next.js), skip this and call get_library_docs directly.",
-		promptSnippet: "Search Context7 for a library by name to get its ID for documentation lookup",
+		promptSnippet: "Search the configured documentation backend for a library by name to get its ID",
 		promptGuidelines: [
 			"Call resolve_library first when the user asks about a library, package, or framework you need current docs for.",
-			"Choose the result with the highest trustScore and benchmarkScore when multiple matches appear.",
+			"Use Neuledge Context in auto mode when NEULEDGE_CONTEXT_BIN is configured; select Context7 only when hosted docs are explicitly requested.",
+			"Choose the result with the highest trustScore and benchmarkScore when those hosted metadata fields are present.",
 			"Pass the user's question as the query parameter — it improves result ranking.",
 		],
 		parameters: Type.Object({
@@ -238,12 +240,13 @@ export default function (pi: ExtensionAPI) {
 		name: "get_library_docs",
 		label: "Get Library Docs",
 		description:
-			"Fetch up-to-date documentation from Context7 for a specific library. " +
+			"Fetch documentation from the configured documentation backend for a specific library. " +
+			"Auto mode uses local Neuledge Context when NEULEDGE_CONTEXT_BIN is configured; hosted Context7 is only used when explicitly selected. " +
 			"Pass the library ID from resolve_library (e.g. /websites/react_dev) and a focused topic query " +
 			"to get the most relevant snippets. " +
 			"The tokens parameter controls how much documentation to retrieve (default 5000, max 10000). " +
 			"A specific query (e.g. 'server actions form submission') returns better results than a broad one.",
-		promptSnippet: "Fetch up-to-date, version-specific documentation for a library from Context7",
+		promptSnippet: "Fetch focused documentation for a library from the configured docs backend",
 		promptGuidelines: [
 			"Use a specific topic query for best results — e.g. 'useEffect cleanup' not just 'hooks'.",
 			"Start with tokens=5000. Increase to 10000 only if the first response lacks the detail you need.",
@@ -252,7 +255,7 @@ export default function (pi: ExtensionAPI) {
 		parameters: Type.Object({
 			libraryId: Type.String({
 				description:
-					"Context7 library ID from resolve_library, e.g. /websites/react_dev or /vercel/next.js",
+					"Library ID from resolve_library, e.g. a Neuledge package ID or hosted ID like /websites/react_dev",
 			}),
 			query: Type.Optional(
 				Type.String({
@@ -447,8 +450,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		if (!getApiKey() && !getNeuledgeContextBin()) {
 			ctx.ui.notify(
-				"Context7: No CONTEXT7_API_KEY set. Using free tier (1000 req/month limit). " +
-				"Set CONTEXT7_API_KEY for higher limits.",
+				"Documentation backend: NEULEDGE_CONTEXT_BIN is not set. Auto docs lookup stays local-first; select context7 explicitly to use hosted Context7.",
 				"warning",
 			);
 		}

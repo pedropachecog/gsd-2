@@ -70,6 +70,20 @@ test("explicit Neuledge without NEULEDGE_CONTEXT_BIN returns setup guidance and 
 	});
 });
 
+test("auto without NEULEDGE_CONTEXT_BIN returns setup guidance and no hosted fallback", async () => {
+	const { resolveDocumentationBackendDetails } = await import(
+		"../resources/extensions/context7/backend.ts"
+	);
+
+	withDocsEnv({ CONTEXT7_API_KEY: "context7-test-key" }, () => {
+		const resolution = resolveDocumentationBackendDetails("auto");
+		assert.equal(resolution.preference, "auto");
+		assert.equal(resolution.backend, null);
+		assert.match(resolution.setupGuidance ?? "", /NEULEDGE_CONTEXT_BIN/);
+		assert.match(resolution.setupGuidance ?? "", /does not use hosted Context7/);
+	});
+});
+
 test("explicit Context7 selects hosted documentation backend compatibility", async () => {
 	const { resolveDocumentationBackendDetails } = await import(
 		"../resources/extensions/context7/backend.ts"
@@ -126,7 +140,7 @@ test("documentation backend preference persists through AuthStorage", async () =
 	}
 });
 
-test("DOCUMENTATION_BACKEND selects explicit Neuledge without hosted fallback", async () => {
+test("tool backend override wins over DOCUMENTATION_BACKEND for diagnostics", async () => {
 	const { resolveDocumentationBackendDetails } = await import(
 		"../resources/extensions/context7/backend.ts"
 	);
@@ -136,8 +150,7 @@ test("DOCUMENTATION_BACKEND selects explicit Neuledge without hosted fallback", 
 		CONTEXT7_API_KEY: "context7-test-key",
 	}, () => {
 		const resolution = resolveDocumentationBackendDetails("context7");
-		assert.equal(resolution.preference, "neuledge");
-		assert.equal(resolution.backend, null);
-		assert.match(resolution.setupGuidance ?? "", /hosted Context7 is not used/);
+		assert.equal(resolution.preference, "context7");
+		assert.equal(resolution.backend, "context7");
 	});
 });

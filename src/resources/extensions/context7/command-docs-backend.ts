@@ -25,7 +25,7 @@ function backendStatus(backend: "neuledge" | "context7"): string {
 
 function describePreference(pref: DocumentationBackendPreference): string {
 	if (pref === "auto") {
-		return "local-first auto: Neuledge is preferred when NEULEDGE_CONTEXT_BIN is configured, then Context7 hosted compatibility is used";
+		return "local-first auto: Neuledge is used when NEULEDGE_CONTEXT_BIN is configured; otherwise setup guidance is shown";
 	}
 	if (pref === "neuledge") {
 		return `local Neuledge Context via NEULEDGE_CONTEXT_BIN (${backendStatus("neuledge")})`;
@@ -46,7 +46,7 @@ function parseSelectChoice(choice: string): DocumentationBackendPreference {
 export function registerDocsBackendCommand(pi: ExtensionAPI): void {
 	pi.registerCommand("docs-backend", {
 		description:
-			"Switch documentation_backend (auto is local-first: Neuledge via NEULEDGE_CONTEXT_BIN, then hosted Context7 compatibility)",
+			"Switch documentation_backend (auto is local-first: Neuledge via NEULEDGE_CONTEXT_BIN; context7 is explicit hosted compatibility)",
 
 		getArgumentCompletions(prefix: string): AutocompleteItem[] | null {
 			const trimmed = prefix.trim().toLowerCase();
