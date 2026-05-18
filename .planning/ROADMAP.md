@@ -70,7 +70,7 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 03-01: Refine SearXNG-backed search-and-read pipeline and provider messaging.
+- [x] 03-01: Refine SearXNG-backed search-and-read pipeline and provider messaging.
 - [ ] 03-02: Add focused tests for local context composition and hosted fallback boundaries.
 
 ### Phase 4: Neuledge Documentation Context
@@ -149,7 +149,7 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 |-------|----------------|--------|-----------|
 | 1. Local-First Fork Baseline | 2/2 | Complete | 2026-05-12 |
 | 2. SearXNG-First Search | 3/3 | Complete | 2026-05-13 |
-| 3. Local Search-And-Read | 0/2 | Not started | - |
+| 3. Local Search-And-Read | 1/2 | In Progress|  |
 | 4. Neuledge Documentation Context | 0/3 | Not started | - |
 | 5. Self-Hosted Page Extraction | 0/3 | Not started | - |
 | 6. Local-First Onboarding And Provider UX | 0/3 | Not started | - |
