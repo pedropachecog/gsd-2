@@ -41,12 +41,15 @@ function makeTmpAuth(data: Record<string, unknown> = {}): { authPath: string; cl
 	return { authPath, cleanup: () => rmSync(tmp, { recursive: true, force: true }) };
 }
 
-test("auto selects Neuledge when NEULEDGE_CONTEXT_BIN is configured", async () => {
+test("auto prefers Neuledge when NEULEDGE_CONTEXT_BIN is configured", async () => {
 	const { resolveDocumentationBackendDetails } = await import(
 		"../resources/extensions/context7/backend.ts"
 	);
 
-	withDocsEnv({ NEULEDGE_CONTEXT_BIN: "context-test-bin" }, () => {
+	withDocsEnv({
+		NEULEDGE_CONTEXT_BIN: "/tmp/gsd-test-context",
+		CONTEXT7_API_KEY: "context7-test-key",
+	}, () => {
 		assert.deepEqual(resolveDocumentationBackendDetails("auto"), {
 			preference: "auto",
 			backend: "neuledge",
@@ -67,7 +70,7 @@ test("explicit Neuledge without NEULEDGE_CONTEXT_BIN returns setup guidance and 
 	});
 });
 
-test("explicit Context7 selects hosted documentation backend", async () => {
+test("explicit Context7 selects hosted documentation backend compatibility", async () => {
 	const { resolveDocumentationBackendDetails } = await import(
 		"../resources/extensions/context7/backend.ts"
 	);
@@ -121,4 +124,20 @@ test("documentation backend preference persists through AuthStorage", async () =
 	} finally {
 		cleanup();
 	}
+});
+
+test("DOCUMENTATION_BACKEND selects explicit Neuledge without hosted fallback", async () => {
+	const { resolveDocumentationBackendDetails } = await import(
+		"../resources/extensions/context7/backend.ts"
+	);
+
+	withDocsEnv({
+		DOCUMENTATION_BACKEND: "neuledge",
+		CONTEXT7_API_KEY: "context7-test-key",
+	}, () => {
+		const resolution = resolveDocumentationBackendDetails("context7");
+		assert.equal(resolution.preference, "neuledge");
+		assert.equal(resolution.backend, null);
+		assert.match(resolution.setupGuidance ?? "", /hosted Context7 is not used/);
+	});
 });
