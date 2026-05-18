@@ -275,6 +275,10 @@ export async function fetchOnePage(
   url: string,
   options: { signal?: AbortSignal; selector?: string }
 ): Promise<FetchPageResult> {
+  if (isBlockedUrl(url)) {
+    throw new Error("Blocked URL: requests to private/internal addresses are not allowed.");
+  }
+
   let pageContent: string;
   let pageTitle: string | undefined;
   let source: "jina" | "direct" = "jina";
