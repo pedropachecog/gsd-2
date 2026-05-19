@@ -1,13 +1,22 @@
 /**
- * GSD Config — Tool API key management.
+ * GSD Config — provider and service configuration.
  *
  * Contains: TOOL_KEYS, loadToolApiKeys, getConfigAuthStorage, handleConfig
+ * User-facing groups: Local services, Cloud providers.
+ * Boundary copy: Cloud providers send requests to third-party services.
  */
 
 import type { ExtensionCommandContext } from "@gsd/pi-coding-agent";
 import { AuthStorage } from "@gsd/pi-coding-agent";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
+import {
+  CLOUD_BOUNDARY_COPY,
+  CLOUD_PROVIDERS_LABEL,
+  LOCAL_SERVICES_LABEL,
+  LOCAL_SERVICE_CONFIGS,
+  validateServiceConfigValue,
+} from "../../../local-first-setup.js";
 
 type ToolKeyConfig = {
   readonly id: string;
@@ -15,27 +24,32 @@ type ToolKeyConfig = {
   readonly label: string;
   readonly hint: string;
   readonly inputLabel?: string;
+  readonly group: typeof LOCAL_SERVICES_LABEL | typeof CLOUD_PROVIDERS_LABEL;
 };
 
 /**
- * Tool API key configurations.
- * This is the source of truth for tool credentials - used by both the config wizard
- * and session startup to load keys from auth.json into environment variables.
+ * Provider and service configurations.
+ * This is the source of truth for /gsd config and session startup env hydration.
  */
 export const TOOL_KEYS: readonly ToolKeyConfig[] = [
-  { id: "tavily",   env: "TAVILY_API_KEY",   label: "Tavily Search",     hint: "tavily.com/app/api-keys" },
-  { id: "brave",    env: "BRAVE_API_KEY",     label: "Brave Search",      hint: "brave.com/search/api" },
-  { id: "searxng",  env: "SEARXNG_BASE_URL",  label: "SearXNG",           hint: "base URL, e.g. http://localhost:8086", inputLabel: "Base URL" },
-  { id: "neuledge", env: "NEULEDGE_CONTEXT_BIN", label: "Neuledge Context", hint: "local context CLI path", inputLabel: "CLI path" },
-  { id: "context7", env: "CONTEXT7_API_KEY",  label: "Context7 Docs (hosted optional)", hint: "context7.com/dashboard" },
-  { id: "jina-base-url", env: "JINA_BASE_URL", label: "Jina Reader (self-hosted)", hint: "base URL, e.g. http://127.0.0.1:3000", inputLabel: "Base URL" },
-  { id: "jina",     env: "JINA_API_KEY",      label: "Jina Reader (hosted optional)", hint: "hosted Reader API key from jina.ai/api" },
-  { id: "groq",     env: "GROQ_API_KEY",      label: "Groq Voice",        hint: "console.groq.com" },
+  ...LOCAL_SERVICE_CONFIGS.map((service) => ({
+    id: service.id,
+    env: service.env,
+    label: service.label,
+    hint: service.example ?? service.env,
+    inputLabel: service.valueLabel,
+    group: LOCAL_SERVICES_LABEL,
+  })),
+  { id: "tavily", env: "TAVILY_API_KEY", label: "Tavily Search", hint: "tavily.com/app/api-keys", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
+  { id: "brave", env: "BRAVE_API_KEY", label: "Brave Search", hint: "brave.com/search/api", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
+  { id: "context7", env: "CONTEXT7_API_KEY", label: "Context7 Docs", hint: "context7.com/dashboard", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
+  { id: "jina", env: "JINA_API_KEY", label: "Jina Reader hosted", hint: "hosted Reader API key from jina.ai/api", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
+  { id: "groq", env: "GROQ_API_KEY", label: "Groq Voice", hint: "console.groq.com", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
 ];
 
 /**
- * Load tool API keys from auth.json into environment variables.
- * Called at session startup to ensure tools have access to their credentials.
+ * Load provider and service values from auth.json into environment variables.
+ * Called at session startup to ensure integrations have access to their config.
  */
 export function loadToolApiKeys(): void {
   try {
@@ -65,9 +79,14 @@ export async function handleConfig(ctx: ExtensionCommandContext): Promise<void> 
 
   // Show current status
   const statusLines = ["GSD Tool Configuration\n"];
-  for (const tool of TOOL_KEYS) {
-    const hasKey = !!process.env[tool.env] || !!(auth.get(tool.id) as { key?: string })?.key;
-    statusLines.push(`  ${hasKey ? "\u2713" : "\u2717"} ${tool.label}${hasKey ? "" : ` \u2014 get key at ${tool.hint}`}`);
+  for (const group of [LOCAL_SERVICES_LABEL, CLOUD_PROVIDERS_LABEL]) {
+    statusLines.push(group === CLOUD_PROVIDERS_LABEL ? `\n${group}` : group);
+    if (group === CLOUD_PROVIDERS_LABEL) statusLines.push(`  ${CLOUD_BOUNDARY_COPY}`);
+    for (const tool of TOOL_KEYS.filter((entry) => entry.group === group)) {
+      const hasKey = !!process.env[tool.env] || !!(auth.get(tool.id) as { key?: string })?.key;
+      const action = tool.inputLabel === "API key" ? `get key at ${tool.hint}` : `set ${tool.inputLabel} (${tool.hint})`;
+      statusLines.push(`  ${hasKey ? "\u2713" : "\u2717"} ${tool.label}${hasKey ? "" : ` \u2014 ${action}`}`);
+    }
   }
   ctx.ui.notify(statusLines.join("\n"), "info");
 
@@ -89,15 +108,23 @@ export async function handleConfig(ctx: ExtensionCommandContext): Promise<void> 
     const tool = TOOL_KEYS[toolIdx];
     const input = await ctx.ui.input(
       `${tool.inputLabel ?? "API key"} for ${tool.label} (${tool.hint}):`,
-      tool.inputLabel === "Base URL" ? "paste the URL here" : "paste your key here",
+      tool.inputLabel === "Base URL" ? "paste the URL here" : tool.inputLabel === "CLI path" ? "paste the CLI path here" : "paste your key here",
     );
 
     if (input !== null && input !== undefined) {
-      const key = input.trim();
+      let key = input.trim();
+      if (tool.group === LOCAL_SERVICES_LABEL && key) {
+        const result = validateServiceConfigValue(tool.id, key);
+        if (!result.ok) {
+          ctx.ui.notify(result.message, "warning");
+          continue;
+        }
+        key = result.value;
+      }
       if (key) {
         auth.set(tool.id, { type: "api_key", key });
         process.env[tool.env] = key;
-        ctx.ui.notify(`${tool.label} key saved and activated.`, "info");
+        ctx.ui.notify(`${tool.label} ${tool.inputLabel ?? "value"} saved and activated.`, "info");
         // Update option label
         options[toolIdx] = `${tool.label} (configured \u2713)`;
         changed = true;
