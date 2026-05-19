@@ -68,6 +68,20 @@ rg -n "API_KEY|TOKEN|BASE_URL|WEBHOOK|SECRET|GITHUB|NPM|CONTEXT7|JINA|TAVILY|BRA
 | npm update checks | hosted registry lookup | npm registry URL, `GSD_VERSION`, update cache | CLI update check queries npm registry at most once per interval and may prompt for global npm install. | replace-later | Package/version lookup leaves the local machine for npm. | Usually free; install uses registry/network. | Non-blocking check with cache; prompt path can run at startup/update time. | v0.3 should make offline/local-registry behavior explicit. | `src/update-check.ts:67`, `src/update-check.ts:73`, `src/update-check.ts:123`, `src/update-cmd.ts:20` | v0.3 candidate |
 | Voice / Groq transcription | hosted voice transcription | `GROQ_API_KEY` | Key manager and setup surfaces include Groq Voice; voice/transcription changes are excluded from v0.2. | out of scope | Audio/transcription data may leave the local machine when voice is used. | Hosted transcription/model billing may apply. | Voice path only runs when invoked; not part of v0.2 changes. | Do not touch voice implementation in this milestone; keep only inventory classification. | `src/resources/extensions/gsd/commands-config.ts:31`, `src/resources/extensions/gsd/key-manager.ts:45`, `src/wizard.ts:21`, `src/resources/extensions/voice/index.ts:201` | Out of scope |
 
+## Phase 6 Onboarding And Provider UX Notes
+
+Phase 6 setup, key-manager, welcome, and status surfaces use this local-first order:
+
+1. Local model
+2. SearXNG local (`SEARXNG_BASE_URL`, Base URL)
+3. Neuledge local (`NEULEDGE_CONTEXT_BIN`, CLI path)
+4. Jina self-hosted (`JINA_BASE_URL`, Base URL)
+5. Cloud providers
+
+Base URL and CLI path values are service configuration, not API keys. Missing SearXNG local, Neuledge local, or Jina self-hosted values are encouraged setup hints and are non-blocking. Cloud providers send requests to third-party services. Hosted providers remain explicit cloud provider or explicit cloud fallback flows when selected or configured.
+
+The key-manager and status surfaces distinguish Local services from Cloud providers. Local service values display as Base URL or CLI path, with URL userinfo redacted before display. Cloud provider values keep API key or OAuth-specific wording where accurate.
+
 ## Follow-Up Rules
 
 - Every later phase that changes one of these surfaces must update the affected row or cite why it remains accurate.

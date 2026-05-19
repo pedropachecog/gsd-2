@@ -55,6 +55,16 @@ Provider changes must preserve existing protections at trust boundaries, includi
 
 For page extraction specifically, `JINA_BASE_URL` identifies a trusted local or self-hosted Reader service. The recommended maintained service boundary is the official OSS Jina Reader container running outside this agent container, commonly exposed to GSD as `http://127.0.0.1:3000`. Bind it to loopback or a trusted network only, because the Reader service can fetch arbitrary public URLs reachable from that service. Hosted Jina remains `JINA_API_KEY` scoped and explicit; Ollama Cloud web fetch remains explicit; tests mock these providers instead of requiring a live Reader service.
 
+## Phase 6 Setup And Status Policy
+
+Phase 6 setup surfaces use this order: local model, SearXNG local, Neuledge local, Jina self-hosted, then Cloud providers. Local services are encouraged but non-blocking; users can continue and configure them later.
+
+`SEARXNG_BASE_URL` and `JINA_BASE_URL` are Base URL service configuration values. `NEULEDGE_CONTEXT_BIN` is a CLI path service configuration value. These values are not API keys, and dashboards, prompts, welcome output, and doctor/status reports must not mask or describe them as hosted provider keys. URL displays must redact any embedded userinfo before rendering.
+
+Cloud providers send requests to third-party services. Hosted providers remain available as explicit cloud provider or explicit cloud fallback flows when selected or configured, including Tavily, Brave, Context7, hosted Jina, Ollama Cloud, and hosted LLM/OAuth providers.
+
+Welcome and provider status output should show compact local readiness first: SearXNG local, Neuledge local, and Jina self-hosted. Cloud badges or status rows appear only when cloud providers are explicitly configured or listed as optional cloud provider/fallback choices.
+
 ## Upstream Portability Rules
 
 - Prefer changes under root extension surfaces such as `src/resources/extensions/*` before editing vendored package internals.
