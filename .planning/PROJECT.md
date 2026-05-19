@@ -28,11 +28,11 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 - ✓ Local search-and-read uses the local/self-hosted search path with hosted compatibility boundaries preserved — validated in Phase 3: Local Search and Read
 - ✓ Neuledge Context is the preferred local documentation backend, with Context7 preserved as optional hosted compatibility — validated in Phase 4: Neuledge Documentation Context
 - ✓ Self-hosted Jina Reader/page extraction is supported through `JINA_BASE_URL`, with direct local fallback and hosted Jina/Ollama Cloud kept explicit — validated in Phase 5: Self-Hosted Page Extraction
+- ✓ Onboarding, key management, welcome/status, and web setup surfaces present local/self-hosted setup first while preserving hosted provider compatibility — validated in Phase 6: Local-First Onboarding And Provider UX
 
 ### Active
 
 - [ ] Replace Brave LLM Context dependence with a local composition path: search provider -> page extraction -> local ranking/budgeting.
-- [ ] Make onboarding, key management, welcome/status surfaces present local/self-hosted setup first.
 - [ ] Keep every fork feature behind narrow adapters, settings, and tests so upstream merges remain manageable.
 
 ### Out of Scope
@@ -49,7 +49,7 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 
 ## Current State
 
-Phase 5 complete — page extraction now uses a configured self-hosted Jina Reader via `JINA_BASE_URL` in auto mode, falls back to direct local extraction without calling hosted providers, and keeps hosted Jina/Ollama Cloud as explicit compatibility paths. Phase 6 is next: local-first onboarding and provider UX.
+Phase 6 complete — CLI onboarding, web onboarding, key management, provider doctor/status, welcome badges, and fork docs now put local/self-hosted setup first. Web local-model setup unlocks onboarding through `custom-openai`, while SearXNG, Neuledge Context, and self-hosted Jina remain optional local services and hosted provider flows stay compatible. Phase 7 is next: local-first verification and merge discipline.
 
 ## Authoritative Fork Docs
 
@@ -101,8 +101,9 @@ Known paid/cloud surfaces to audit include Tavily, Brave Search, Brave LLM Conte
 | Prefer configured SearXNG in search auto mode | A configured self-hosted search service should win over hosted search defaults. | ✓ Validated in Phase 2 |
 | Prefer configured Neuledge Context in docs auto mode | A configured local documentation context should win over hosted docs lookup. | ✓ Validated in Phase 4 |
 | Prefer configured self-hosted Jina Reader in page extraction auto mode | A configured local/self-hosted page reader should win over hosted page extraction. | ✓ Validated in Phase 5 |
+| Put local setup first in onboarding and provider UX | First-run, web onboarding, key-manager, welcome, and doctor surfaces should guide users toward local/self-hosted setup before hosted providers. | ✓ Validated in Phase 6 |
 | Keep voice out of scope | User explicitly said not to touch voice now. | ✓ Boundary set |
-| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | ✓ Merge discipline documented in Phase 1; search/docs adapters validated through Phase 4 |
+| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | ✓ Merge discipline documented in Phase 1; search/docs/page/onboarding adapters validated through Phase 6 |
 
 ## Evolution
 
@@ -122,4 +123,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current implementation state.
 
 ---
-*Last updated: 2026-05-19 after Phase 5 completion*
+*Last updated: 2026-05-19 after Phase 6 completion*

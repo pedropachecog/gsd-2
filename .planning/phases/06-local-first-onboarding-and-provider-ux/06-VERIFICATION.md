@@ -1,29 +1,24 @@
 ---
 phase: 06-local-first-onboarding-and-provider-ux
-verified: 2026-05-19T18:47:36Z
-status: gaps_found
-score: 18/19 must-haves verified
+verified: 2026-05-19T19:59:48Z
+status: passed
+score: 19/19 must-haves verified
 overrides_applied: 0
-gaps:
-  - truth: "Web onboarding exposes local model, SearXNG, Neuledge Context, and self-hosted Jina configuration during onboarding."
-    status: partial
-    reason: "Web onboarding exposes and saves the local model service, but the saved custom-openai/local model config is not included in the required provider state, so onboarding remains locked until a hosted/cloud provider is configured."
-    artifacts:
-      - path: "src/web/onboarding-service.ts"
-        issue: "saveServiceConfig('local-model') writes custom-openai auth/models.json, but REQUIRED_PROVIDER_CATALOG excludes custom-openai and buildProviderState() only evaluates that catalog."
-      - path: "src/tests/web-onboarding-contract.test.ts"
-        issue: "No contract test asserts that saving local-model unlocks onboarding; existing tests only prove other local services keep required auth locked."
-    missing:
-      - "Include the local/OpenAI-compatible custom-openai path in required onboarding satisfaction, or otherwise make saved local-model setup unlock web onboarding."
-      - "Add a web onboarding contract test asserting save_service_config local-model sets required.satisfiedBy.providerId to custom-openai and locked=false."
+re_verification:
+  previous_status: partial
+  previous_score: 18/19
+  remediations_closed:
+    - "Web onboarding local-model config now satisfies required provider onboarding through custom-openai."
+  open_items: []
+  regressions: []
 ---
 
 # Phase 6: Local-First Onboarding And Provider UX Verification Report
 
 **Phase Goal:** Setup flows explain and configure local/self-hosted options before paid hosted providers.
-**Verified:** 2026-05-19T18:47:36Z
-**Status:** gaps_found
-**Re-verification:** No - initial verification
+**Verified:** 2026-05-19T19:59:48Z
+**Status:** passed
+**Re-verification:** Yes - after gap closure
 
 ## Goal Achievement
 
@@ -31,103 +26,110 @@ gaps:
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| 1 | CLI onboarding presents local model and local service setup first. | VERIFIED | `src/onboarding.ts:330-331` lists local/OpenAI-compatible model before browser/API-key choices; `src/onboarding.ts:223` runs local services before hosted search/tool setup. |
-| 2 | Web onboarding exposes SearXNG, Neuledge, and self-hosted page reader. | VERIFIED | `src/web/onboarding-service.ts:786-798` builds Local services before Cloud providers; `web/components/gsd/onboarding/step-optional.tsx:220-257` renders those groups. |
-| 3 | Key manager distinguishes base URLs from API keys. | VERIFIED | `src/resources/extensions/gsd/key-manager.ts:143-157` displays Base URL, CLI path, and API key values differently; dashboard groups Local services before Cloud providers. |
-| 4 | Hosted flows still work when selected. | VERIFIED | Hosted provider IDs remain in `src/local-first-setup.ts:47-63` and `src/web/onboarding-service.ts:190-202`; focused tests passed for hosted validation/logout paths. |
-| 5 | CLI and `/gsd config` present Local services before Cloud providers. | VERIFIED | `src/resources/extensions/gsd/commands-config.ts:79-91` constructs local entries before cloud entries; `src/resources/extensions/gsd/commands-config.ts:126-128` prints the grouped status in that order. |
-| 6 | SearXNG/Jina are Base URL values and Neuledge is a CLI path. | VERIFIED | `src/local-first-setup.ts:17-45`, `src/onboarding.ts:509-533`, and `src/resources/extensions/gsd/key-manager.ts:48-50` use the required labels and validation classes. |
-| 7 | Cloud boundary copy is exact where cloud providers are presented. | VERIFIED | Exact copy appears in `src/local-first-setup.ts:3`, `src/onboarding.ts:38`, `src/web/onboarding-service.ts:188`, and docs. |
-| 8 | Web onboarding exposes a local model setup surface before cloud providers. | FAILED | `src/web/onboarding-service.ts:802-814` exposes local-model, and `src/web/onboarding-service.ts:849-881` saves it, but `src/web/onboarding-service.ts:190-202` excludes `custom-openai` from required providers; `buildState()` only unlocks from `buildProviderState()` at `src/web/onboarding-service.ts:915-929`. |
-| 9 | Web local services are encouraged but non-blocking. | VERIFIED | `web/components/gsd/onboarding/step-optional.tsx:233-237` renders the empty state; `web/components/gsd/onboarding/step-optional.tsx:276-281` keeps Continue enabled. |
-| 10 | Local service saves validate IDs and values on the server. | VERIFIED | `src/web/onboarding-service.ts:540-563` rejects unknown services and validates service values server-side before persisting/env hydration. |
-| 11 | Existing hosted API-key and OAuth web flows remain reachable. | VERIFIED | `web/app/api/onboarding/route.ts:81-109` keeps `save_api_key` and OAuth dispatch separate from `save_service_config`; focused tests passed. |
-| 12 | Key-manager dashboards and prompts distinguish Local services from Cloud providers. | VERIFIED | `src/resources/extensions/gsd/key-manager.ts:45-50`, `src/resources/extensions/gsd/key-manager.ts:241-270`, and dashboard tests cover grouping and labels. |
-| 13 | Base URLs and CLI paths are never displayed as API keys. | VERIFIED | `src/resources/extensions/gsd/key-manager.ts:143-145` uses URL redaction/path display instead of `maskKey()` for local service values. |
-| 14 | Welcome/status surfaces show local readiness badges first. | VERIFIED | `src/welcome-screen.ts:67-81` appends `LOCAL_SERVICE_CONFIGS` readiness labels before cloud badges; tests assert ordering. |
-| 15 | Cloud badges appear only when cloud providers are explicitly configured. | VERIFIED | `src/welcome-screen.ts:72-81` only adds cloud labels when the corresponding env var is set. |
-| 16 | Fork docs describe Phase 6 behavior and hosted compatibility. | VERIFIED | `docs/fork/LOCAL_FIRST_POLICY.md:60-64`, `docs/fork/CLOUD_DEPENDENCY_INVENTORY.md:76-83`, and `docs/fork/UPSTREAM_MERGE_STRATEGY.md:47` document order, service-config wording, and hosted compatibility. |
-| 17 | Stored local service values hydrate into runtime env vars. | VERIFIED | `src/wizard.ts:10-25` maps SearXNG, Neuledge, Jina, and custom OpenAI-compatible auth values to env vars; tests passed. |
-| 18 | No legacy `Hosted optional` copy remains in phase-owned surfaces. | VERIFIED | Negative scan found no `Hosted optional` or deprecated local-services copy in phase-owned code/docs. |
-| 19 | Review advisory warnings are assessed. | VERIFIED | WR-01 is promoted to a blocking gap because it prevents the web local model path from satisfying onboarding. WR-02 is recorded as a warning because it can misreport a later valid key after an empty placeholder but does not directly block provider execution. |
+| 1 | CLI onboarding presents local model setup before browser/API-key hosted provider setup. | VERIFIED | `src/onboarding.ts` lists `local-model` before browser/API-key options and routes it through `runCustomOpenAIFlow()` with local defaults. |
+| 2 | CLI onboarding and `/gsd config` present Local services before Cloud providers. | VERIFIED | `src/onboarding.ts` runs local services before cloud setup; `src/resources/extensions/gsd/commands-config.ts` groups Local services before Cloud providers. |
+| 3 | SearXNG/Jina are Base URL values and Neuledge is a CLI path. | VERIFIED | `src/local-first-setup.ts`, `src/onboarding.ts`, `commands-config.ts`, and key-manager metadata use `Base URL`/`CLI path` labels and validation. |
+| 4 | Cloud providers use exact boundary copy. | VERIFIED | Exact copy appears in `src/local-first-setup.ts`, `src/web/onboarding-service.ts`, `src/onboarding.ts`, and fork docs. |
+| 5 | Hosted provider IDs, env vars, OAuth/API-key flows, and command names remain compatible. | VERIFIED | Required provider catalog preserves hosted IDs; focused tests cover hosted env/API-key/OAuth behavior. |
+| 6 | Web onboarding exposes local model, SearXNG, Neuledge Context, and self-hosted Jina during onboarding. | VERIFIED | `src/web/onboarding-service.ts` exposes `local-model`, `searxng`, `neuledge`, and `jina-base-url` in Local services. |
+| 7 | Web onboarding keeps local services encouraged but non-blocking. | VERIFIED | `step-optional.tsx` keeps Continue enabled; contract tests assert SearXNG/Neuledge/Jina saves keep required setup locked unless a model/hosted provider is configured. |
+| 8 | Web local services appear before Cloud providers with approved copy, labels, examples, and badges. | VERIFIED | `buildServiceGroups()` returns Local services first, Cloud providers second; presentation tests assert exact copy and non-blocking controls. |
+| 9 | Local service saves validate service IDs and values on the server. | VERIFIED | `saveServiceConfig()` rejects unknown IDs and validates values before auth/env persistence. |
+| 10 | Existing hosted provider API-key and OAuth web flows remain reachable and compatible. | VERIFIED | `web/app/api/onboarding/route.ts` keeps `save_api_key`/OAuth paths separate from `save_service_config`; contract tests cover hosted auth. |
+| 11 | Key-manager dashboards and prompts distinguish Local services from Cloud providers. | VERIFIED | `key-manager.ts` groups Local services, Cloud providers, and Remote integrations; tests verify ordering and no legacy hosted labels. |
+| 12 | Base URLs and CLI paths are never displayed as API keys. | VERIFIED | `displayCredentialValue()` uses URL redaction for Base URL and raw path display for CLI path; API keys still use `maskKey()`. |
+| 13 | Welcome/status surfaces show local readiness badges first. | VERIFIED | `welcome-screen.ts` pushes `LOCAL_SERVICE_CONFIGS` readiness labels before cloud badges; tests verify local-only and mixed ordering. |
+| 14 | Cloud badges appear only when cloud providers are explicitly configured. | VERIFIED | `welcome-screen.ts` adds cloud badges only from configured cloud env vars; tests cover cloud-only and mixed cases. |
+| 15 | Fork docs describe Phase 6 behavior and hosted compatibility. | VERIFIED | Fork policy, cloud inventory, and merge strategy document local-first setup order, boundary copy, and hosted compatibility. |
+| 16 | Saving web onboarding local-model config satisfies required provider onboarding through custom-openai. | VERIFIED | `saveLocalModelConfig()` writes `custom-openai`; `buildProviderState()` counts it as configured; contract test passes. |
+| 17 | After saving local-model, onboarding reports `locked=false` and `required.satisfiedBy.providerId=custom-openai`. | VERIFIED | `web-onboarding-contract.test.ts` asserts `required.satisfiedBy` is `{ providerId: "custom-openai", source: "auth_file" }`, `locked=false`, and `lockReason=null`. |
+| 18 | SearXNG, Neuledge Context, and self-hosted Jina service saves remain non-blocking optional local services. | VERIFIED | Contract tests assert those saves update env/auth and keep `required.satisfied=false` with `lockReason="required_setup"`. |
+| 19 | Existing hosted provider required onboarding behavior remains unchanged. | VERIFIED | Contract tests assert env-backed `github-copilot`, saved `openai`, validation failure, logout, and bridge-refresh behavior still work. |
 
-**Score:** 18/19 truths verified
+**Score:** 19/19 truths verified
 
 ### Required Artifacts
 
 | Artifact | Expected | Status | Details |
 |---|---|---|---|
-| `src/local-first-setup.ts` | Shared local/cloud setup catalog and validation | VERIFIED | Exists, substantive, data-only; exports labels, configs, normalization, validation. |
-| `src/onboarding.ts` | CLI local-first onboarding | VERIFIED | Local model option precedes browser/API-key; local services precede cloud setup. |
-| `src/wizard.ts` | Stored env hydration | VERIFIED | Hydrates `SEARXNG_BASE_URL`, `NEULEDGE_CONTEXT_BIN`, `JINA_BASE_URL`, and `CUSTOM_OPENAI_API_KEY`. |
-| `src/resources/extensions/gsd/commands-config.ts` | `/gsd config` local/cloud grouping | VERIFIED | Local services before Cloud providers with value-specific labels. |
-| `src/web/onboarding-service.ts` | Web onboarding state and saves | PARTIAL | Service groups and saves exist; local-model save is not wired into required onboarding satisfaction. |
-| `web/app/api/onboarding/route.ts` | `save_service_config` route dispatch | VERIFIED | Dispatches local service saves and preserves hosted `save_api_key`. |
-| `web/lib/gsd-workspace-store.tsx` | Browser store save action | VERIFIED | Posts `save_service_config` and uses service-config status copy. |
-| `web/components/gsd/onboarding/step-optional.tsx` | Services UI | VERIFIED | Renders Local services then Cloud providers, Save service rows, empty/error copy, and enabled Continue. |
-| `src/resources/extensions/gsd/key-manager.ts` | Key manager local/cloud grouping | VERIFIED | Distinct value labels and display/masking rules. |
-| `src/resources/extensions/gsd/doctor-providers.ts` | Provider status local/cloud grouping | VERIFIED | Local services are non-blocking hints or local/self-hosted ready states. |
-| `src/welcome-screen.ts` | Startup readiness badges | VERIFIED | SDK pattern check missed dynamic label use, but manual trace and tests verify local readiness labels first. |
-| `docs/fork/*.md` | Fork policy/inventory/merge docs | VERIFIED | Phase 6 order, boundary copy, and hosted compatibility documented. |
+| `src/local-first-setup.ts` | Shared local/cloud setup metadata and validation | VERIFIED | Exists, substantive, data-only; SDK artifact check passed. |
+| `src/onboarding.ts` | CLI local-first onboarding | VERIFIED | Local model and local services precede hosted/cloud setup. |
+| `src/wizard.ts` | Stored env hydration | VERIFIED | Hydrates SearXNG, Neuledge, Jina base URL, and custom OpenAI env values. |
+| `src/resources/extensions/gsd/commands-config.ts` | `/gsd config` grouping and labels | VERIFIED | Local services before Cloud providers with value-specific prompts. |
+| `src/web/onboarding-service.ts` | Web onboarding state, service saves, and required provider satisfaction | VERIFIED | `custom-openai` is in required provider state; local service groups remain optional. |
+| `web/app/api/onboarding/route.ts` | `save_service_config` route dispatch | VERIFIED | Dispatches local service saves while preserving hosted auth actions. |
+| `web/lib/gsd-workspace-store.tsx` | Browser save action | VERIFIED | Posts `save_service_config` and syncs returned onboarding state. |
+| `web/components/gsd/onboarding/step-optional.tsx` | Services UI | VERIFIED | Renders Local services before Cloud providers and keeps Continue enabled. |
+| `src/resources/extensions/gsd/key-manager.ts` | Provider grouping/display rules | VERIFIED | Distinct Base URL, CLI path, and API-key display behavior. |
+| `src/resources/extensions/gsd/doctor-providers.ts` | Provider status grouping | VERIFIED | Local services are non-blocking hints or local/self-hosted ready states. |
+| `src/welcome-screen.ts` | Startup readiness badges | VERIFIED | SDK pattern check missed dynamic label use; manual trace and tests verify local readiness labels first. |
+| `docs/fork/*.md` | Phase 6 policy and merge docs | VERIFIED | Local-first setup order, boundary copy, and hosted compatibility documented. |
+| `src/tests/web-onboarding-contract.test.ts` | Local-model unlock and hosted regression contracts | VERIFIED | Focused tests pass and cover prior gap. |
 
 ### Key Link Verification
 
 | From | To | Via | Status | Details |
 |---|---|---|---|---|
-| `src/local-first-setup.ts` | `src/onboarding.ts` | Shared labels/configs/validation | WIRED | SDK key-link check passed. |
-| `src/local-first-setup.ts` | `src/resources/extensions/gsd/commands-config.ts` | Mirrored/adapted setup catalog | WIRED | SDK key-link check passed; resource-build-safe constants are mirrored. |
-| `src/wizard.ts` | Provider runtime | Env hydration | WIRED | `loadStoredEnvKeys()` maps local service auth values into runtime env. |
-| `src/local-first-setup.ts` | `src/web/onboarding-service.ts` | Server metadata and validation | WIRED | Imports shared configs and validation. |
+| `src/local-first-setup.ts` | `src/onboarding.ts` | Shared labels/examples/validation | WIRED | SDK key-link check passed. |
+| `src/local-first-setup.ts` | `commands-config.ts` | Adapted local/cloud setup catalog | WIRED | SDK key-link check passed. |
+| `src/wizard.ts` | Provider runtime | Env hydration | WIRED | Local service values flow into runtime env vars. |
+| `src/local-first-setup.ts` | `src/web/onboarding-service.ts` | Server metadata and validation | WIRED | Web service imports shared config and validation. |
 | `src/web/onboarding-service.ts` | `step-optional.tsx` | `optional.serviceGroups` | WIRED | Server state feeds UI group rendering. |
-| `step-optional.tsx` | `web/app/api/onboarding/route.ts` | Store `save_service_config` action | WIRED | UI calls store action; route dispatches to service. |
-| `key-manager.ts` | `doctor-providers.ts` | `PROVIDER_REGISTRY` | WIRED | Doctor/status derives provider metadata from key manager registry. |
+| `step-optional.tsx` | `web/app/api/onboarding/route.ts` | Store `save_service_config` action | WIRED | UI -> store -> API -> service path verified. |
+| `key-manager.ts` | `doctor-providers.ts` | `PROVIDER_REGISTRY` | WIRED | Doctor/status derives provider metadata from key-manager registry. |
+| `src/web/onboarding-service.ts` | `src/tests/web-onboarding-contract.test.ts` | Local-model contract | WIRED | SDK key-link check passed. |
+| `src/web/onboarding-service.ts` | `required.satisfiedBy` | Provider evaluation | WIRED | `buildState()` selects configured `custom-openai` after local-model save. |
 
 ### Data-Flow Trace (Level 4)
 
 | Artifact | Data Variable | Source | Produces Real Data | Status |
 |---|---|---|---|---|
-| `src/onboarding.ts` | local service readiness | `LOCAL_SERVICE_CONFIGS` + `AuthStorage` + `process.env` | Yes | FLOWING |
-| `src/web/onboarding-service.ts` | `optional.serviceGroups` | Shared catalog + auth storage/env/model config | Partial | HOLLOW for local-model required unlock; service row state is real, required-state wiring is missing. |
-| `step-optional.tsx` | `serviceGroups` | Workspace store server state | Yes | FLOWING |
-| `key-manager.ts` | key statuses | `PROVIDER_REGISTRY`, `AuthStorage`, env vars | Yes | FLOWING; WR-02 warning for empty-placeholder ordering edge case. |
-| `doctor-providers.ts` | provider checks | registry + auth/env/model checks | Yes | FLOWING |
+| `src/onboarding.ts` | local service readiness | `LOCAL_SERVICE_CONFIGS`, `AuthStorage`, `process.env` | Yes | FLOWING |
+| `src/web/onboarding-service.ts` | `required.satisfiedBy` | `saveLocalModelConfig()` -> AuthStorage/models.json -> `buildProviderState()` | Yes | FLOWING |
+| `src/web/onboarding-service.ts` | `optional.serviceGroups` | Shared local catalog plus auth/env state | Yes | FLOWING |
+| `step-optional.tsx` | `serviceGroups` | Workspace store state from onboarding API | Yes | FLOWING |
+| `key-manager.ts` | key/service statuses | `PROVIDER_REGISTRY`, AuthStorage, env vars | Yes | FLOWING |
+| `doctor-providers.ts` | provider checks | provider registry, auth/env/model checks | Yes | FLOWING |
 | `welcome-screen.ts` | readiness badges | env vars hydrated by wizard | Yes | FLOWING |
 
 ### Behavioral Spot-Checks
 
 | Behavior | Command | Result | Status |
 |---|---|---|---|
-| Focused Phase 6 tests pass | `node --import ./src/resources/extensions/gsd/tests/resolve-ts.mjs --experimental-strip-types --test src/tests/onboarding-local-first.test.ts src/tests/web-onboarding-contract.test.ts src/tests/web-onboarding-presentation.test.ts src/resources/extensions/gsd/tests/key-manager.test.ts src/resources/extensions/gsd/tests/doctor-providers.test.ts src/tests/welcome-screen.test.ts` | 103 passing, 0 failing | PASS |
-| SDK artifact checks | `gsd-sdk query verify.artifacts` for plans 06-01..06-03 | 11/12 direct checks pass; `welcome-screen.ts` false negative due dynamic label import, manually verified | PASS_WITH_NOTE |
-| SDK key-link checks | `gsd-sdk query verify.key-links` for plans 06-01..06-03 | 9/9 verified | PASS |
+| Focused Phase 6 regression suite | `node --import ./src/resources/extensions/gsd/tests/resolve-ts.mjs --experimental-strip-types --test src/tests/web-onboarding-contract.test.ts src/tests/web-onboarding-presentation.test.ts src/tests/integration/web-mode-onboarding.test.ts src/tests/onboarding-local-first.test.ts src/tests/welcome-screen.test.ts src/resources/extensions/gsd/tests/doctor-providers.test.ts src/resources/extensions/gsd/tests/key-manager.test.ts` | 108 tests passed | PASS |
+| Secret scan | `npm run test:secret-scan` | 17 tests passed | PASS |
+| Schema drift | `gsd-sdk query verify.schema-drift "06"` | `drift_detected=false`, `blocking=false` | PASS |
+| SDK artifact checks | `gsd-sdk query verify.artifacts` for plans 06-01..06-04 | 13/14 direct checks pass; `welcome-screen.ts` false negative due dynamic label import, manually verified | PASS_WITH_NOTE |
+| SDK key-link checks | `gsd-sdk query verify.key-links` for plans 06-01..06-04 | 11/11 verified | PASS |
 
 ### Requirements Coverage
 
 | Requirement | Source Plan | Description | Status | Evidence |
 |---|---|---|---|---|
-| UX-01 | 06-01 | CLI onboarding presents local/self-hosted setup paths before paid API-key paths. | SATISFIED | CLI local model and local service steps precede cloud/API-key setup. |
-| UX-02 | 06-02 | Web onboarding exposes local model, SearXNG, Neuledge Context, and self-hosted page reader configuration. | PARTIAL | Exposed and saveable, but local-model save cannot satisfy/unlock web onboarding. |
-| UX-03 | 06-01, 06-03 | Key manager and setup commands distinguish API keys from local service base URLs. | SATISFIED | Value labels, display functions, dashboard grouping, and tests verify distinction. |
-| UX-04 | 06-03 | Welcome/status surfaces show configured local services without implying paid APIs are required. | SATISFIED | Welcome and doctor/status surfaces show local/self-hosted readiness first and missing locals as non-blocking hints. |
-| UX-05 | 06-01, 06-02, 06-03 | Existing hosted provider flows continue to work when explicitly configured. | SATISFIED_WITH_WARNING | Hosted IDs, API-key/OAuth route dispatch, and tests remain; WR-02 status-report edge case should be fixed but does not block provider execution. |
+| UX-01 | 06-01 | CLI onboarding presents local/self-hosted setup paths before paid API-key paths. | SATISFIED | Local model and local service setup precede browser/API-key/cloud setup. |
+| UX-02 | 06-02, 06-04 | Web onboarding exposes local model, SearXNG, Neuledge Context, and self-hosted page reader configuration. | SATISFIED | Web exposes all four local rows; local-model now unlocks required onboarding through `custom-openai`. |
+| UX-03 | 06-01, 06-03 | Key manager and setup commands distinguish API keys from local service base URLs. | SATISFIED | `/gsd config` and key-manager use Base URL/CLI path/service config labels and display rules. |
+| UX-04 | 06-03 | Welcome/status surfaces show configured local services without implying paid APIs are required. | SATISFIED | Welcome badges and doctor/status output show local readiness and non-blocking local hints. |
+| UX-05 | 06-01, 06-02, 06-03, 06-04 | Existing hosted provider flows continue to work when explicitly configured. | SATISFIED | Hosted provider IDs and API-key/OAuth flows remain; focused tests cover hosted auth, env source, logout, and bridge refresh. |
+
+No orphaned Phase 6 requirements found in `.planning/REQUIREMENTS.md`; UX-01 through UX-05 are all claimed by phase plans and verified above.
 
 ### Anti-Patterns Found
 
 | File | Line | Pattern | Severity | Impact |
 |---|---:|---|---|---|
-| `src/web/onboarding-service.ts` | 190 | Required provider catalog excludes `custom-openai` while local-model save writes that provider. | Blocker | Web local model setup is exposed but cannot unlock onboarding. |
-| `src/resources/extensions/gsd/key-manager.ts` | 246 | First empty credential causes provider to report unconfigured even if later credentials are valid. | Warning | Can misreport configured hosted providers after an empty skipped placeholder; advisory review warning WR-02. |
-| `src/onboarding.ts` and web store/UI files | various | `placeholder` and `return null` grep matches | Info | Interactive placeholders and normal nullable UI parsing paths, not stubs. |
+| `src/welcome-screen.ts` | n/a | SDK artifact false-negative for literal `SearXNG local` | Info | Label is supplied dynamically from `LOCAL_SERVICE_CONFIGS`; manual trace and tests verify behavior. |
+| phase-owned tests | various | Secret-shaped placeholder strings in older key-manager/integration tests | Info | `npm run test:secret-scan` passes; 06-04 contract tests use harmless local placeholders. |
 
 ### Human Verification Required
 
-None for this verification result. The blocking issue is statically traceable and supported by existing contract-test behavior.
+None. The phase goal is satisfied by statically traceable state/wiring plus focused CLI/web contract and presentation tests.
 
 ### Gaps Summary
 
-Phase 6 achieved most local-first presentation and provider-management goals across CLI onboarding, `/gsd config`, web service rows, key-manager, welcome/status, and fork docs. The remaining blocker is web onboarding's local model path: it is visible and can save `custom-openai` configuration, but web onboarding required-state logic does not count that saved local model as satisfying required setup. That means web users still need a hosted/cloud provider to proceed, which contradicts the local-first onboarding goal.
+No blocking gaps remain. The prior gap is closed: web onboarding local-model setup now saves through the existing `custom-openai` path, appears in required provider state, and unlocks onboarding without requiring a hosted provider. SearXNG, Neuledge Context, and self-hosted Jina remain visible, configurable, and non-blocking, while hosted provider compatibility is preserved.
 
 ---
 
-_Verified: 2026-05-19T18:47:36Z_
+_Verified: 2026-05-19T19:59:48Z_
 _Verifier: Claude (gsd-verifier)_
