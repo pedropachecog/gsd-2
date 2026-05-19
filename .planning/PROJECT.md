@@ -29,11 +29,12 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 - ✓ Neuledge Context is the preferred local documentation backend, with Context7 preserved as optional hosted compatibility — validated in Phase 4: Neuledge Documentation Context
 - ✓ Self-hosted Jina Reader/page extraction is supported through `JINA_BASE_URL`, with direct local fallback and hosted Jina/Ollama Cloud kept explicit — validated in Phase 5: Self-Hosted Page Extraction
 - ✓ Onboarding, key management, welcome/status, and web setup surfaces present local/self-hosted setup first while preserving hosted provider compatibility — validated in Phase 6: Local-First Onboarding And Provider UX
+- ✓ Focused local-first verification and upstream merge discipline are documented with exact deterministic checks and fork-delta ownership — validated in Phase 7: Local-First Verification And Merge Discipline
 
 ### Active
 
 - [ ] Replace Brave LLM Context dependence with a local composition path: search provider -> page extraction -> local ranking/budgeting.
-- [ ] Keep every fork feature behind narrow adapters, settings, and tests so upstream merges remain manageable.
+- [ ] Keep future fork features behind narrow adapters, settings, and tests so upstream merges remain manageable.
 
 ### Out of Scope
 
@@ -49,7 +50,7 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 
 ## Current State
 
-Phase 6 complete — CLI onboarding, web onboarding, key management, provider doctor/status, welcome badges, and fork docs now put local/self-hosted setup first. Web local-model setup unlocks onboarding through `custom-openai`, while SearXNG, Neuledge Context, and self-hosted Jina remain optional local services and hosted provider flows stay compatible. Phase 7 is next: local-first verification and merge discipline.
+Phase 7 complete — local-first behavior is protected by a focused deterministic verification command, TEST-01 through TEST-05 requirement mapping, and an authoritative upstream merge checklist in `docs/fork/UPSTREAM_MERGE_STRATEGY.md`. CLI onboarding, web onboarding, key management, provider doctor/status, welcome badges, and fork docs put local/self-hosted setup first while hosted provider flows stay compatible. The v0.2 local-first fork definition milestone is ready for milestone-level review.
 
 ## Authoritative Fork Docs
 
@@ -102,8 +103,9 @@ Known paid/cloud surfaces to audit include Tavily, Brave Search, Brave LLM Conte
 | Prefer configured Neuledge Context in docs auto mode | A configured local documentation context should win over hosted docs lookup. | ✓ Validated in Phase 4 |
 | Prefer configured self-hosted Jina Reader in page extraction auto mode | A configured local/self-hosted page reader should win over hosted page extraction. | ✓ Validated in Phase 5 |
 | Put local setup first in onboarding and provider UX | First-run, web onboarding, key-manager, welcome, and doctor surfaces should guide users toward local/self-hosted setup before hosted providers. | ✓ Validated in Phase 6 |
+| Keep local-first verification focused and deterministic | Upstream merge checks should prove fork-critical behavior without live hosted credentials or broad default suites. | ✓ Focused command and merge checklist validated in Phase 7 |
 | Keep voice out of scope | User explicitly said not to touch voice now. | ✓ Boundary set |
-| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | ✓ Merge discipline documented in Phase 1; search/docs/page/onboarding adapters validated through Phase 6 |
+| Favor small adapters over rewrites | This keeps upstream merges and review manageable. | ✓ Merge discipline documented in Phase 1 and updated in Phase 7; search/docs/page/onboarding adapters validated through Phase 6 |
 
 ## Evolution
 
@@ -123,4 +125,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current implementation state.
 
 ---
-*Last updated: 2026-05-19 after Phase 6 completion*
+*Last updated: 2026-05-19 after Phase 7 completion*
