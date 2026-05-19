@@ -6,17 +6,18 @@
 
 GSD2 should remain portable to upstream while preserving the local-first fork deltas that make this fork useful. This document defines the merge discipline for future upstream ports and implementation phases.
 
-Phase 1 is documentation and inventory only. It does not implement formal automated merge-gate enforcement; formal automated merge-gate enforcement is deferred until provider phases expose the real enforcement needs.
+Recurring upstream maintenance now has a durable operating model in [FORK_MAINTENANCE.md](./FORK_MAINTENANCE.md), backed by the machine-readable [FORK_DELTA_MANIFEST.json](./FORK_DELTA_MANIFEST.json) and scripts under `scripts/fork-sync/`.
 
 ## Strategy
 
 Keep local-first behavior as small, explicit, and test-backed patches:
 
+- Run the fork-maintenance preflight before every upstream sync: `npm run fork:preflight -- upstream/main`.
 - Prefer root extension surfaces, provider adapters, settings, and user-facing setup text before editing vendored packages.
 - Keep hosted providers as explicit fallbacks unless a later plan intentionally removes a hosted path.
 - Update the central inventory in `docs/fork/CLOUD_DEPENDENCY_INVENTORY.md` whenever a hosted, paid, API-key, external-network, or local-first provider boundary changes.
 - Pair every runtime fork delta with focused tests that can be run after upstream merges.
-- Stage only phase-owned paths in dirty worktrees.
+- Stage only sync-owned paths and preserve fork-owned planning/documentation paths.
 
 The expected merge shape is additive. When upstream changes touch the same provider, tool, onboarding, or configuration surface, preserve the local-first adapter boundary first and then reapply the smallest compatible patch.
 
@@ -175,6 +176,15 @@ npm run secret-scan
 
 Live-provider checks such as `npm run test:live` and `npm run test:live-regression` are not default post-merge checks. They require intentional credentials/configuration and should be run only when validating real hosted-provider integration health.
 
-## Deferred Automation
+## Maintenance Automation
 
-Formal automated merge-gate enforcement remains deferred after Phase 7. The current merge discipline is this documented checklist plus the focused local-first verification command above. Revisit automation only when a future phase introduces new provider-selection surfaces, recurring missed verification, or a CI-ready gate plan that can run without live hosted credentials.
+Formal CI merge-gate enforcement is still separate from this document, but local automation now exists for the recurring maintenance workflow:
+
+```bash
+npm run fork:preflight -- upstream/main
+npm run fork:impact -- upstream/main
+npm run fork:start-worktree -- sync/upstream-YYYYMMDD upstream/main
+npm run fork:verify-local-first
+```
+
+These commands do not replace review. They make the required checks repeatable: upstream identity, divergence, fork-delta impact, fork-owned path preservation, and focused local-first verification. Revisit CI enforcement when the local script workflow is stable enough to run without live hosted credentials.
