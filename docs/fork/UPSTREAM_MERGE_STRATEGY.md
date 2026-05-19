@@ -82,16 +82,88 @@ Active `.planning` files should link to authoritative fork docs. They should not
 
 ## Merge Verification Commands
 
-Use focused verification first, then broaden only when the touched surface justifies it:
+Use focused verification first, then broaden only when the touched surface justifies it. Start with dirty-worktree and documentation sanity checks:
 
 ```bash
 git status --short
 rg -n "Service \\| Category \\| Env/config" .planning/ROADMAP.md .planning/STATE.md
 rg -n "SearXNG|Neuledge|Jina|search_and_read|Context7|Tavily|Brave|Ollama" docs/fork/CLOUD_DEPENDENCY_INVENTORY.md docs/fork/UPSTREAM_MERGE_STRATEGY.md
-npm test -- --test-name-pattern search
 ```
 
-The first command protects dirty-worktree staging. The second command catches accidental full inventory duplication into active planning files. The third command checks that authoritative fork docs still describe the central local-first surfaces. The test command is a placeholder pattern for later implementation phases to replace with exact focused tests they add.
+The first command protects dirty-worktree staging. The second command catches accidental full inventory duplication into active planning files. The third command checks that authoritative fork docs still describe the central local-first surfaces.
+
+Then run the default focused local-first verification command from `.planning/phases/07-local-first-verification-and-merge-discipline/07-LOCAL-FIRST-TEST-MATRIX.md`:
+
+```bash
+node --import ./src/resources/extensions/gsd/tests/resolve-ts.mjs \
+  --experimental-strip-types \
+  --experimental-test-isolation=process \
+  --test \
+  src/tests/provider.test.ts \
+  src/tests/search-provider-command.test.ts \
+  src/tests/search-searxng.test.ts \
+  src/tests/search-tavily.test.ts \
+  src/tests/llm-context-searxng.test.ts \
+  src/tests/llm-context-tavily.test.ts \
+  src/tests/docs-backend-provider.test.ts \
+  src/tests/docs-neuledge.test.ts \
+  src/tests/docs-context7-compat.test.ts \
+  src/tests/fetch-page-provider.test.ts \
+  src/tests/url-utils.test.ts \
+  src/tests/onboarding-local-first.test.ts \
+  src/tests/web-onboarding-contract.test.ts \
+  src/tests/web-onboarding-presentation.test.ts \
+  src/tests/integration/web-mode-onboarding.test.ts \
+  src/resources/extensions/gsd/tests/key-manager.test.ts \
+  src/resources/extensions/gsd/tests/doctor-providers.test.ts \
+  src/tests/welcome-screen.test.ts
+```
+
+Before committing after a merge, stage only explicit phase-owned paths and inspect the index:
+
+```bash
+git add docs/fork/UPSTREAM_MERGE_STRATEGY.md
+git diff --cached --name-only
+```
+
+Do not stage unrelated local changes, even when the broader worktree is intentionally dirty.
+
+## Feature Verification Matrix
+
+| Feature | Run when touched |
+|---------|------------------|
+| Search provider | `src/tests/provider.test.ts`, `src/tests/search-provider-command.test.ts`, `src/tests/search-searxng.test.ts`, `src/tests/search-tavily.test.ts` |
+| Search and read | `src/tests/provider.test.ts`, `src/tests/llm-context-searxng.test.ts`, `src/tests/llm-context-tavily.test.ts` |
+| Docs backend | `src/tests/docs-backend-provider.test.ts`, `src/tests/docs-neuledge.test.ts`, `src/tests/docs-context7-compat.test.ts` |
+| Page extraction | `src/tests/fetch-page-provider.test.ts`, `src/tests/llm-context-searxng.test.ts`, `src/tests/url-utils.test.ts` |
+| Onboarding/provider UX | `src/tests/onboarding-local-first.test.ts`, `src/tests/web-onboarding-contract.test.ts`, `src/tests/web-onboarding-presentation.test.ts`, `src/tests/integration/web-mode-onboarding.test.ts`, `src/resources/extensions/gsd/tests/key-manager.test.ts`, `src/resources/extensions/gsd/tests/doctor-providers.test.ts`, `src/tests/welcome-screen.test.ts` |
+| Fork docs | Focused command above plus `rg -n "07-LOCAL-FIRST-TEST-MATRIX\\.md|src/tests/provider\\.test\\.ts|src/tests/docs-backend-provider\\.test\\.ts|src/tests/fetch-page-provider\\.test\\.ts" docs/fork/UPSTREAM_MERGE_STRATEGY.md` |
+
+## Escalation Checks
+
+Run these broader commands only when the touched surface justifies escalation:
+
+| Command | Run when touched |
+|---------|------------------|
+| `npm run test:unit` | Shared runtime modules, provider resolution, resource-extension helpers, or multiple local-first surfaces. |
+| `npm run test` | Integration-facing changes, web-mode contracts, cross-extension behavior, or milestone closeout. |
+| `npm run typecheck:extensions` | `src/resources/extensions/*`, extension manifests, command registration, setup/key-manager surfaces, or TypeScript contracts. |
+| `npm run build` | Build scripts, package exports, web assets, native package boundaries, or release-shape files. |
+| `npm run test:secret-scan` | Docs, tests, auth/key-manager code, provider examples, onboarding copy, or any file mentioning credentials. |
+| `npm run secret-scan` | Pre-release or broad documentation/provider sweeps where the shell scanner coverage is required. |
+
+Exact escalation command list:
+
+```bash
+npm run test:unit
+npm run test
+npm run typecheck:extensions
+npm run build
+npm run test:secret-scan
+npm run secret-scan
+```
+
+Live-provider checks such as `npm run test:live` and `npm run test:live-regression` are not default post-merge checks. They require intentional credentials/configuration and should be run only when validating real hosted-provider integration health.
 
 ## Deferred Automation
 
