@@ -121,7 +121,7 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 06-01: Update CLI onboarding and setup command catalog.
+- [x] 06-01: Update CLI onboarding and setup command catalog.
 - [ ] 06-02: Update web onboarding state and presentation.
 - [ ] 06-03: Update welcome/key-manager/status surfaces and tests.
 
@@ -153,5 +153,5 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | 3. Local Search-And-Read | 3/3 | Complete   | 2026-05-18 |
 | 4. Neuledge Documentation Context | 3/3 | Complete   | 2026-05-18 |
 | 5. Self-Hosted Page Extraction | 3/3 | Complete   | 2026-05-18 |
-| 6. Local-First Onboarding And Provider UX | 0/3 | Not started | - |
+| 6. Local-First Onboarding And Provider UX | 1/3 | In Progress|  |
 | 7. Local-First Verification And Merge Discipline | 0/2 | Not started | - |

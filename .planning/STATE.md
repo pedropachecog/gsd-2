@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Phase 06 UI-SPEC approved
-last_updated: "2026-05-19T17:13:39.944Z"
-last_activity: 2026-05-19 -- Phase 06 planning complete
+stopped_at: Completed 06-01-PLAN.md
+last_updated: "2026-05-19T17:48:48.932Z"
+last_activity: 2026-05-19
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 17
-  completed_plans: 14
+  completed_plans: 15
   percent: 71
 ---
 
@@ -21,16 +21,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-12)
 
 **Core value:** GSD2 must be usable with local or self-hosted infrastructure by default, while keeping fork-specific changes small enough to rebase onto upstream safely.
-**Current focus:** Phase 06 — local first onboarding and provider ux
+**Current focus:** Phase 06 — local-first-onboarding-and-provider-ux
 
 ## Current Position
 
-Phase: 06
-Plan: Not started
+Phase: 06 (local-first-onboarding-and-provider-ux) — EXECUTING
+Plan: 2 of 3
 Status: Ready to execute
-Last activity: 2026-05-19 -- Phase 06 planning complete
+Last activity: 2026-05-19
 
-Progress: [██████████] 100%
+Progress: [█████████░] 88%
 
 ## Performance Metrics
 
@@ -58,6 +58,7 @@ Progress: [██████████] 100%
 | Phase 02 P03 | 15min | 2 tasks | 4 files |
 | Phase 05 P01 | 4min | 2 tasks | 3 files |
 | Phase 05 P03 | 7min | 3 tasks | 4 files |
+| Phase 06 P01 | 10min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -78,6 +79,9 @@ Recent decisions affecting current work:
 - [Phase 05]: Hosted Jina and Ollama Cloud fetch are represented as explicit page extraction preferences only.
 - [Phase 05]: Verification remains mocked and does not require live Docker, live Jina Reader, hosted Jina, or Ollama Cloud.
 - [Phase 05]: SearXNG-backed search_and_read verifies shared extraction by observing fetchOnePage provider behavior.
+- [Phase 06]: Keep hosted provider IDs and explicit hosted search/provider flows compatible while placing local options first.
+- [Phase 06]: Configure local models through the existing custom-openai models.json path, using ollama as the allowed local placeholder key.
+- [Phase 06]: Reuse existing AuthStorage for local service values while labeling them as Base URL or CLI path in setup surfaces.
 
 ### Pending Todos
 
@@ -104,6 +108,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-19T16:35:19.394Z
-Stopped at: Phase 06 UI-SPEC approved
-Resume file: .planning/phases/06-local-first-onboarding-and-provider-ux/06-UI-SPEC.md
+Last session: 2026-05-19T17:48:48.745Z
+Stopped at: Completed 06-01-PLAN.md
+Resume file: None
