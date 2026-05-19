@@ -45,7 +45,7 @@
 ### Local-First UX
 
 - [x] **UX-01**: CLI onboarding presents local/self-hosted setup paths before paid API-key paths.
-- [ ] **UX-02**: Web onboarding exposes local model, SearXNG, Neuledge Context, and self-hosted page reader configuration.
+- [x] **UX-02**: Web onboarding exposes local model, SearXNG, Neuledge Context, and self-hosted page reader configuration.
 - [x] **UX-03**: Key manager and setup commands distinguish API keys from local service base URLs.
 - [ ] **UX-04**: Welcome/status surfaces show configured local services without implying paid APIs are required.
 - [x] **UX-05**: Existing hosted provider flows continue to work when explicitly configured.
@@ -110,7 +110,7 @@ Phase 1 maps fork-direction requirements to dedicated docs instead of duplicatin
 | PAGE-04 | Phase 5 | Complete |
 | PAGE-05 | Phase 5 | Complete |
 | UX-01 | Phase 6 | Complete |
-| UX-02 | Phase 6 | Pending |
+| UX-02 | Phase 6 | Complete |
 | UX-03 | Phase 6 | Complete |
 | UX-04 | Phase 6 | Pending |
 | UX-05 | Phase 6 | Complete |

@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 06-01-PLAN.md
-last_updated: "2026-05-19T17:48:48.932Z"
+stopped_at: Completed 06-02-PLAN.md
+last_updated: "2026-05-19T18:11:06.173Z"
 last_activity: 2026-05-19
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 17
-  completed_plans: 15
-  percent: 71
+  completed_plans: 16
+  percent: 94
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-05-12)
 ## Current Position
 
 Phase: 06 (local-first-onboarding-and-provider-ux) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-05-19
 
-Progress: [█████████░] 88%
+Progress: [█████████░] 94%
 
 ## Performance Metrics
 
@@ -59,6 +59,7 @@ Progress: [█████████░] 88%
 | Phase 05 P01 | 4min | 2 tasks | 3 files |
 | Phase 05 P03 | 7min | 3 tasks | 4 files |
 | Phase 06 P01 | 10min | 3 tasks | 8 files |
+| Phase 06 P02 | 18min | 4 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -82,6 +83,8 @@ Recent decisions affecting current work:
 - [Phase 06]: Keep hosted provider IDs and explicit hosted search/provider flows compatible while placing local options first.
 - [Phase 06]: Configure local models through the existing custom-openai models.json path, using ollama as the allowed local placeholder key.
 - [Phase 06]: Reuse existing AuthStorage for local service values while labeling them as Base URL or CLI path in setup surfaces.
+- [Phase 06]: Local model setup is exposed through optional web onboarding metadata and saved via the existing custom-openai models.json path.
+- [Phase 06]: Web onboarding local service saves use save_service_config instead of hosted API-key validation.
 
 ### Pending Todos
 
@@ -108,6 +111,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-19T17:48:48.745Z
-Stopped at: Completed 06-01-PLAN.md
+Last session: 2026-05-19T18:11:06.133Z
+Stopped at: Completed 06-02-PLAN.md
 Resume file: None
