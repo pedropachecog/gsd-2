@@ -139,7 +139,7 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 07-01-PLAN.md - Add/organize focused local-first tests.
+- [x] 07-01-PLAN.md - Add/organize focused local-first tests.
 - [ ] 07-02-PLAN.md - Write fork-delta inventory and upstream merge verification checklist.
 
 ## Progress
@@ -155,4 +155,4 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | 4. Neuledge Documentation Context | 3/3 | Complete   | 2026-05-18 |
 | 5. Self-Hosted Page Extraction | 3/3 | Complete   | 2026-05-18 |
 | 6. Local-First Onboarding And Provider UX | 4/4 | Complete   | 2026-05-19 |
-| 7. Local-First Verification And Merge Discipline | 0/2 | Not started | - |
+| 7. Local-First Verification And Merge Discipline | 1/2 | In Progress | - |

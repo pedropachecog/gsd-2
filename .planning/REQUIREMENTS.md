@@ -52,11 +52,11 @@
 
 ### Verification
 
-- [ ] **TEST-01**: Focused tests cover local-first provider resolution and explicit hosted-provider overrides.
-- [ ] **TEST-02**: Focused tests cover SearXNG search and SearXNG-backed search-and-read behavior.
-- [ ] **TEST-03**: Focused tests cover Neuledge/Context7 backend selection boundaries.
-- [ ] **TEST-04**: Focused tests cover self-hosted Jina/hosted Jina/direct page extraction selection.
-- [ ] **TEST-05**: Onboarding/key-manager tests cover local service base URLs and hosted fallbacks.
+- [x] **TEST-01**: Focused tests cover local-first provider resolution and explicit hosted-provider overrides.
+- [x] **TEST-02**: Focused tests cover SearXNG search and SearXNG-backed search-and-read behavior.
+- [x] **TEST-03**: Focused tests cover Neuledge/Context7 backend selection boundaries.
+- [x] **TEST-04**: Focused tests cover self-hosted Jina/hosted Jina/direct page extraction selection.
+- [x] **TEST-05**: Onboarding/key-manager tests cover local service base URLs and hosted fallbacks.
 
 ## v0.3 Requirements
 
@@ -114,11 +114,11 @@ Phase 1 maps fork-direction requirements to dedicated docs instead of duplicatin
 | UX-03 | Phase 6 | Complete |
 | UX-04 | Phase 6 | Complete |
 | UX-05 | Phase 6 | Complete |
-| TEST-01 | Phase 7 | Pending |
-| TEST-02 | Phase 7 | Pending |
-| TEST-03 | Phase 7 | Pending |
-| TEST-04 | Phase 7 | Pending |
-| TEST-05 | Phase 7 | Pending |
+| TEST-01 | Phase 7 | Complete |
+| TEST-02 | Phase 7 | Complete |
+| TEST-03 | Phase 7 | Complete |
+| TEST-04 | Phase 7 | Complete |
+| TEST-05 | Phase 7 | Complete |
 
 **Coverage:**
 - v0.2 requirements: 32 total
