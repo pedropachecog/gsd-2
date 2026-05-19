@@ -347,6 +347,7 @@ test("boot and onboarding routes expose locked required state plus explicitly sk
 
     const providerIds = bootPayload.onboarding.required.providers.map((provider: any) => provider.id);
     assert.deepEqual(providerIds, [
+      "custom-openai",
       "anthropic",
       "openai",
       "github-copilot",
@@ -370,6 +371,51 @@ test("boot and onboarding routes expose locked required state plus explicitly sk
     assert.equal(onboardingPayload.onboarding.optional.skippable, true);
     assert.equal(onboardingPayload.onboarding.optional.serviceGroups[0].label, "Local services");
     assert.equal(onboardingPayload.onboarding.optional.serviceGroups[1].label, "Cloud providers");
+  } finally {
+    onboarding.resetOnboardingServiceForTests();
+    await bridge.resetBridgeServiceForTests();
+    restoreOnboardingEnv();
+    fixture.cleanup();
+  }
+});
+
+test("save_service_config for local-model satisfies required onboarding through custom-openai", async () => {
+  const fixture = makeWorkspaceFixture();
+  clearOnboardingEnv();
+  const authStorage = AuthStorage.inMemory({});
+  configureBridgeFixture(fixture, "sess-local-model-config");
+  onboarding.configureOnboardingServiceForTests({ authStorage, getEnvApiKey: noEnvApiKey });
+
+  try {
+    const response = await onboardingRoute.POST(
+      projectRequest(fixture.projectCwd, "/api/onboarding", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save_service_config",
+          serviceId: "local-model",
+          value: "http://localhost:11434/v1",
+          modelId: "llama3.1:8b",
+          apiKey: "ollama",
+        }),
+      }),
+    );
+
+    assert.equal(response.status, 200);
+    const payload = (await response.json()) as any;
+    assert.equal(payload.onboarding.required.satisfied, true);
+    assert.deepEqual(payload.onboarding.required.satisfiedBy, {
+      providerId: "custom-openai",
+      source: "auth_file",
+    });
+    assert.equal(payload.onboarding.locked, false);
+    assert.equal(payload.onboarding.lockReason, null);
+
+    const customOpenAiProvider = payload.onboarding.required.providers.find((provider: any) => provider.id === "custom-openai");
+    assert.equal(customOpenAiProvider.label, "Local/OpenAI-compatible model");
+    assert.equal(customOpenAiProvider.configured, true);
+    assert.equal(customOpenAiProvider.configuredVia, "auth_file");
+    assert.equal(customOpenAiProvider.supports.apiKey, true);
+    assert.equal(customOpenAiProvider.supports.oauth, false);
   } finally {
     onboarding.resetOnboardingServiceForTests();
     await bridge.resetBridgeServiceForTests();
