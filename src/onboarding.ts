@@ -16,6 +16,11 @@ import { dirname, join } from 'node:path'
 import type { AuthStorage } from '@gsd/pi-coding-agent'
 import { renderLogo } from './logo.js'
 import { agentDir } from './app-paths.js'
+import {
+  LOCAL_SERVICES_LABEL,
+  LOCAL_SERVICE_CONFIGS,
+  validateServiceConfigValue,
+} from './local-first-setup.js'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -25,6 +30,17 @@ interface ToolKeyConfig {
   label: string
   hint: string
 }
+
+const LOCAL_MODEL_BASE_URL_EXAMPLE = 'http://localhost:11434/v1'
+const LOCAL_MODEL_ID_EXAMPLE = 'llama3.1:8b'
+const LOCAL_MODEL_PLACEHOLDER_KEY = 'ollama'
+const LOCAL_SERVICE_READINESS_COPY = 'Local services: SearXNG local, Neuledge local, Jina self-hosted'
+const CLOUD_PROVIDER_BOUNDARY_COPY = 'Cloud providers send requests to third-party services.'
+const LOCAL_SERVICE_EXAMPLES = [
+  'SEARXNG_BASE_URL=http://localhost:8080',
+  'NEULEDGE_CONTEXT_BIN=/usr/local/bin/neuledge',
+  'JINA_BASE_URL=http://127.0.0.1:3000',
+] as const
 
 type ClackModule = typeof import('@clack/prompts')
 type PicoModule = {
@@ -202,6 +218,20 @@ export async function runOnboarding(authStorage: AuthStorage): Promise<void> {
   }
 
   // ── Web Search Provider ──────────────────────────────────────────────────
+  let localServiceReadiness: string[] = []
+  try {
+    localServiceReadiness = await runLocalServicesStep(p, pc, authStorage)
+  } catch (err) {
+    if (isCancelError(p, err)) {
+      p.cancel('Setup cancelled.')
+      return
+    }
+    p.log.warn(`${LOCAL_SERVICES_LABEL} setup skipped: ${err instanceof Error ? err.message : String(err)}`)
+  }
+
+  p.log.info(CLOUD_PROVIDER_BOUNDARY_COPY)
+
+  // ── Cloud Search Provider ────────────────────────────────────────────────
   let searchConfigured: string | null = null
   try {
     searchConfigured = await runWebSearchStep(p, pc, authStorage, llmConfigured)
@@ -258,6 +288,10 @@ export async function runOnboarding(authStorage: AuthStorage): Promise<void> {
     summaryLines.push(`${pc.dim('↷')} Web search: not configured — use /search-provider inside GSD`)
   }
 
+  for (const label of localServiceReadiness) {
+    summaryLines.push(`${pc.green('✓')} ${label}`)
+  }
+
   if (remoteConfigured) {
     summaryLines.push(`${pc.green('✓')} Remote questions: ${remoteConfigured}`)
   } else {
@@ -293,6 +327,7 @@ async function runLlmStep(p: ClackModule, pc: PicoModule, authStorage: AuthStora
   }
 
   authOptions.push(
+    { value: 'local-model', label: 'Use a local/OpenAI-compatible model', hint: 'Ollama, LM Studio, vLLM, or a local proxy' },
     { value: 'browser', label: 'Sign in with your browser', hint: 'recommended — same login as claude.ai / ChatGPT' },
     { value: 'api-key', label: 'Paste an API key', hint: 'from your provider dashboard' },
     { value: 'skip', label: 'Skip for now', hint: 'use /login inside GSD later' },
@@ -305,6 +340,15 @@ async function runLlmStep(p: ClackModule, pc: PicoModule, authStorage: AuthStora
 
   if (p.isCancel(method) || method === 'skip') return false
   if (method === 'keep') return true
+
+  if (method === 'local-model') {
+    return await runCustomOpenAIFlow(p, pc, authStorage, {
+      baseUrlPlaceholder: LOCAL_MODEL_BASE_URL_EXAMPLE,
+      modelIdPlaceholder: LOCAL_MODEL_ID_EXAMPLE,
+      allowEmptyApiKey: true,
+      defaultApiKey: LOCAL_MODEL_PLACEHOLDER_KEY,
+    })
+  }
 
   // ── Step 2: Which provider? ──────────────────────────────────────────────
   if (method === 'browser') {
@@ -444,17 +488,74 @@ async function runApiKeyFlow(
   return true
 }
 
+// ─── Local Service Setup Step ────────────────────────────────────────────────
+
+async function runLocalServicesStep(
+  p: ClackModule,
+  pc: PicoModule,
+  authStorage: AuthStorage,
+): Promise<string[]> {
+  p.log.info(LOCAL_SERVICES_LABEL)
+  p.log.info(pc.dim(LOCAL_SERVICE_READINESS_COPY))
+  p.log.info(pc.dim(`Examples: ${LOCAL_SERVICE_EXAMPLES.join(', ')}`))
+
+  const readiness: string[] = []
+  for (const service of LOCAL_SERVICE_CONFIGS) {
+    if (process.env[service.env] || authStorage.has(service.id)) {
+      readiness.push(service.readinessLabel)
+      continue
+    }
+
+    const value = await p.text({
+      message: `${service.label} ${service.valueLabel} ${pc.dim(`(${service.example})`)} — Enter to skip:`,
+      placeholder: service.example,
+      validate: (input) => {
+        const trimmed = input?.trim()
+        if (!trimmed) return
+        const result = validateServiceConfigValue(service.id, trimmed)
+        if (!result.ok) return result.message
+      },
+    })
+
+    if (p.isCancel(value)) break
+    const trimmed = (value as string | undefined)?.trim()
+    if (!trimmed) {
+      p.log.info(pc.dim(`${service.label} skipped`))
+      continue
+    }
+
+    const result = validateServiceConfigValue(service.id, trimmed)
+    if (!result.ok) {
+      p.log.warn(result.message)
+      continue
+    }
+
+    authStorage.set(service.id, { type: 'api_key', key: result.value })
+    process.env[service.env] = result.value
+    readiness.push(service.readinessLabel)
+    p.log.success(`${service.readinessLabel} configured`)
+  }
+
+  return readiness
+}
+
 // ─── Custom OpenAI-compatible Flow ────────────────────────────────────────────
 
 async function runCustomOpenAIFlow(
   p: ClackModule,
   pc: PicoModule,
   authStorage: AuthStorage,
+  options: {
+    baseUrlPlaceholder?: string
+    modelIdPlaceholder?: string
+    allowEmptyApiKey?: boolean
+    defaultApiKey?: string
+  } = {},
 ): Promise<boolean> {
   // Prompt for base URL
   const baseUrl = await p.text({
     message: 'Base URL of your OpenAI-compatible endpoint:',
-    placeholder: 'https://my-proxy.example.com/v1',
+    placeholder: options.baseUrlPlaceholder ?? 'https://my-proxy.example.com/v1',
     validate: (val) => {
       const trimmed = val?.trim()
       if (!trimmed) return 'Base URL is required'
@@ -470,17 +571,19 @@ async function runCustomOpenAIFlow(
 
   // Prompt for API key
   const apiKey = await p.password({
-    message: 'API key for this endpoint:',
+    message: options.allowEmptyApiKey
+      ? `API key for this endpoint, or Enter to use ${options.defaultApiKey ?? LOCAL_MODEL_PLACEHOLDER_KEY}:`
+      : 'API key for this endpoint:',
     mask: '●',
   })
-  if (p.isCancel(apiKey) || !apiKey) return false
-  const trimmedKey = (apiKey as string).trim()
+  if (p.isCancel(apiKey)) return false
+  const trimmedKey = (apiKey as string | undefined)?.trim() || (options.allowEmptyApiKey ? options.defaultApiKey ?? LOCAL_MODEL_PLACEHOLDER_KEY : '')
   if (!trimmedKey) return false
 
   // Prompt for model ID
   const modelId = await p.text({
     message: 'Model ID to use:',
-    placeholder: 'gpt-4o',
+    placeholder: options.modelIdPlaceholder ?? 'gpt-4o',
     validate: (val) => {
       if (!val?.trim()) return 'Model ID is required'
     },
@@ -554,7 +657,7 @@ async function runWebSearchStep(
   const hasBrave = !!process.env.BRAVE_API_KEY || authStorage.has('brave')
   const hasTavily = !!process.env.TAVILY_API_KEY || authStorage.has('tavily')
   const hasSearxng = !!process.env.SEARXNG_BASE_URL || authStorage.has('searxng')
-  const existingSearch = hasBrave ? 'Brave Search' : hasTavily ? 'Tavily' : hasSearxng ? 'SearXNG' : null
+  const existingSearch = hasSearxng ? 'SearXNG' : hasBrave ? 'Brave Search' : hasTavily ? 'Tavily' : null
 
   // Build options based on what's available
   type SearchOption = { value: string; label: string; hint?: string }
@@ -572,10 +675,11 @@ async function runWebSearchStep(
     })
   }
 
+  // Local-first order: SearXNG before Brave Search and Tavily.
   options.push(
+    { value: 'searxng', label: 'SearXNG', hint: 'self-hosted search instance — e.g. SEARXNG_BASE_URL=http://localhost:8080' },
     { value: 'brave', label: 'Brave Search', hint: 'requires API key — brave.com/search/api' },
     { value: 'tavily', label: 'Tavily', hint: 'requires API key — tavily.com' },
-    { value: 'searxng', label: 'SearXNG', hint: 'self-hosted search instance — e.g. http://localhost:8086' },
     { value: 'skip', label: 'Skip for now', hint: 'use /search-provider inside GSD later' },
   )
 
@@ -620,8 +724,8 @@ async function runWebSearchStep(
 
   if (choice === 'searxng') {
     const baseUrl = await p.text({
-      message: `Paste your SearXNG base URL ${pc.dim('(e.g. http://localhost:8086)')}:`,
-      placeholder: 'http://localhost:8086',
+      message: `Paste your SearXNG base URL ${pc.dim('(e.g. SEARXNG_BASE_URL=http://localhost:8080)')}:`,
+      placeholder: 'http://localhost:8080',
       validate: (val) => {
         const trimmed = val?.trim()
         if (!trimmed) return 'Base URL is required'
