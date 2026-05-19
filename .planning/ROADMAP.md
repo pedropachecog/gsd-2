@@ -19,7 +19,7 @@ The implementation order starts with policy and inventory, then replaces the mos
 - [x] **Phase 4: Neuledge Documentation Context** - Add Neuledge Context as the preferred local docs backend while keeping Context7 optional. (completed 2026-05-18)
 - [x] **Phase 5: Self-Hosted Page Extraction** - Support self-hosted Jina Reader and direct local extraction before hosted Jina/Ollama Cloud fetch. (completed 2026-05-18)
 - [x] **Phase 6: Local-First Onboarding And Provider UX** - Rework setup, key manager, web onboarding, and status surfaces around local/self-hosted defaults. Gap-closure plan pending. (completed 2026-05-19)
-- [ ] **Phase 7: Local-First Verification And Merge Discipline** - Add focused tests and fork-delta documentation that make upstream merges repeatable.
+- [x] **Phase 7: Local-First Verification And Merge Discipline** - Add focused tests and fork-delta documentation that make upstream merges repeatable. (completed 2026-05-19)
 
 ## Phase Details
 
@@ -140,7 +140,7 @@ Plans:
 
 Plans:
 - [x] 07-01-PLAN.md - Add/organize focused local-first tests.
-- [ ] 07-02-PLAN.md - Write fork-delta inventory and upstream merge verification checklist.
+- [x] 07-02-PLAN.md - Write fork-delta inventory and upstream merge verification checklist.
 
 ## Progress
 
@@ -155,4 +155,4 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | 4. Neuledge Documentation Context | 3/3 | Complete   | 2026-05-18 |
 | 5. Self-Hosted Page Extraction | 3/3 | Complete   | 2026-05-18 |
 | 6. Local-First Onboarding And Provider UX | 4/4 | Complete   | 2026-05-19 |
-| 7. Local-First Verification And Merge Discipline | 1/2 | In Progress | - |
+| 7. Local-First Verification And Merge Discipline | 2/2 | Complete   | 2026-05-19 |
