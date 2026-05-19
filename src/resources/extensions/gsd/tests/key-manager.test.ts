@@ -23,7 +23,7 @@ function makeAuth(data: Record<string, any> = {}): AuthStorage {
 // ─── maskKey ────────────────────────────────────────────────────────────────────
 
 test("maskKey masks a normal API key showing first 4 and last 4", () => {
-  assert.equal(maskKey("sk-ant-api03-abcdefghijklmnop"), "sk-a***mnop");
+  assert.equal(maskKey("anthropic-api-key-fixture-abcdefghijklmnop"), "anth***mnop");
 });
 
 test("maskKey masks a short key showing first 2 and last 2", () => {
@@ -77,9 +77,9 @@ test("formatDuration returns expired for zero or negative", () => {
 // ─── describeCredential ─────────────────────────────────────────────────────────
 
 test("describeCredential describes an API key with masked value", () => {
-  const result = describeCredential({ type: "api_key", key: "sk-ant-test-key-12345" });
+  const result = describeCredential({ type: "api_key", key: "anthropic-test-key-12345" });
   assert.ok(result.includes("API key"));
-  assert.ok(result.includes("sk-a"));
+  assert.ok(result.includes("anth"));
   assert.ok(result.includes("2345"));
 });
 
@@ -193,7 +193,7 @@ test("getAllKeyStatuses shows unconfigured providers as not configured", () => {
 });
 
 test("getAllKeyStatuses detects keys in auth.json", () => {
-  const auth = makeAuth({ anthropic: { type: "api_key", key: "sk-ant-test" } });
+  const auth = makeAuth({ anthropic: { type: "api_key", key: "anthropic-test-key" } });
   const statuses = getAllKeyStatuses(auth);
   const anthropic = statuses.find((s) => s.provider.id === "anthropic");
   assert.equal(anthropic?.configured, true);
@@ -204,8 +204,8 @@ test("getAllKeyStatuses detects keys in auth.json", () => {
 test("getAllKeyStatuses detects multiple keys", () => {
   const auth = makeAuth({
     openai: [
-      { type: "api_key", key: "sk-key1" },
-      { type: "api_key", key: "sk-key2" },
+      { type: "api_key", key: "openai-test-key1" },
+      { type: "api_key", key: "openai-test-key2" },
     ],
   });
   const statuses = getAllKeyStatuses(auth);
@@ -225,7 +225,7 @@ test("getAllKeyStatuses detects empty keys as not configured", () => {
 
 test("getAllKeyStatuses detects env var keys", () => {
   const original = process.env.OPENAI_API_KEY;
-  process.env.OPENAI_API_KEY = "sk-env-test";
+  process.env.OPENAI_API_KEY = "openai-env-test";
   try {
     const auth = makeAuth();
     const statuses = getAllKeyStatuses(auth);
@@ -274,7 +274,7 @@ test("getAllKeyStatuses displays local CLI paths as paths and not masked API key
 // ─── formatKeyDashboard ─────────────────────────────────────────────────────────
 
 test("formatKeyDashboard includes header and category sections", () => {
-  const auth = makeAuth({ anthropic: { type: "api_key", key: "sk-ant-test-key" } });
+  const auth = makeAuth({ anthropic: { type: "api_key", key: "anthropic-test-key" } });
   const statuses = getAllKeyStatuses(auth);
   const output = formatKeyDashboard(statuses);
 
@@ -287,7 +287,7 @@ test("formatKeyDashboard includes header and category sections", () => {
 test("formatKeyDashboard renders Local services before Cloud providers", () => {
   const auth = makeAuth({
     searxng: { type: "api_key", key: "https://search-user:reader-password@example.test/search" },
-    anthropic: { type: "api_key", key: "sk-ant-test" },
+    anthropic: { type: "api_key", key: "anthropic-test-key" },
   });
   const output = formatKeyDashboard(getAllKeyStatuses(auth));
 
@@ -300,7 +300,7 @@ test("formatKeyDashboard renders Local services before Cloud providers", () => {
 
 test("formatKeyDashboard shows configured counts", () => {
   const auth = makeAuth({
-    anthropic: { type: "api_key", key: "sk-ant-test" },
+    anthropic: { type: "api_key", key: "anthropic-test-key" },
     tavily: { type: "api_key", key: "tvly-test" },
   });
   const statuses = getAllKeyStatuses(auth);
@@ -457,7 +457,7 @@ test("runKeyDoctor reports missing LLM provider", () => {
 });
 
 test("runKeyDoctor does not report missing LLM when one is configured", () => {
-  const auth = makeAuth({ anthropic: { type: "api_key", key: "sk-ant-test" } });
+  const auth = makeAuth({ anthropic: { type: "api_key", key: "anthropic-test-key" } });
   const findings = runKeyDoctor(auth);
   const missingLlm = findings.find((f) => f.message.includes("No LLM provider"));
   assert.equal(missingLlm, undefined);
@@ -493,7 +493,7 @@ test("runKeyDoctor reports env var conflicts", () => {
 });
 
 test("runKeyDoctor returns no issues when everything is healthy", () => {
-  const auth = makeAuth({ anthropic: { type: "api_key", key: "sk-ant-healthy" } });
+  const auth = makeAuth({ anthropic: { type: "api_key", key: "anthropic-healthy-key" } });
   const findings = runKeyDoctor(auth);
   const nonFileFindings = findings.filter((f) => !f.message.includes("auth.json permissions"));
   assert.equal(nonFileFindings.length, 0);

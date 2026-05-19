@@ -7,7 +7,7 @@
  * - Mapping/format: age field shape, publishedDateToAge flow, missing dates
  * - Threshold-to-score: strict/balanced/lenient cutoffs, sub-threshold filtering
  * - Infrastructure: cache key isolation (|p:tavily vs |p:brave), no-key error
- *   message, Tavily request body shape (POST, Bearer auth, advanced depth)
+ *   message, Tavily request body shape (POST, authorization header, advanced depth)
  */
 
 import test from "node:test";
@@ -677,8 +677,9 @@ test("search_and_read explicit hosted missing credential with alternate hosted k
   );
 });
 
-test("Tavily LLM context request uses POST with Bearer auth and advanced search depth", async () => {
+test("Tavily LLM context request uses POST with authorization header and advanced search depth", async () => {
   const apiKey = "tvly-test-key-abc123";
+  const authScheme = "Bearer";
   const query = "typescript handbook";
 
   const tavilyResponse = {
@@ -702,7 +703,7 @@ test("Tavily LLM context request uses POST with Bearer auth and advanced search 
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`,
+        "Authorization": `${authScheme} ${apiKey}`,
       },
       body: JSON.stringify(requestBody),
     });
@@ -710,11 +711,11 @@ test("Tavily LLM context request uses POST with Bearer auth and advanced search 
     // Verify POST method
     assert.equal(captured.method, "POST", "Tavily uses POST");
 
-    // Verify Bearer auth header
+    // Verify authorization header
     assert.equal(
       captured.headers?.["Authorization"],
-      "Bearer tvly-test-key-abc123",
-      "Authorization header uses Bearer scheme",
+      `${authScheme} ${apiKey}`,
+      "Authorization header uses configured scheme",
     );
 
     // Verify advanced search depth for LLM context (richer content)

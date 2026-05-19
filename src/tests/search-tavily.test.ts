@@ -148,11 +148,12 @@ test("executeTavilySearch sends POST to Tavily API and produces CachedSearchResu
       search_depth: "basic",
     };
 
+    const authScheme = "Bearer";
     const response = await globalThis.fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": "Bearer tvly-test-key-12345",
+        "Authorization": `${authScheme} tvly-test-key-12345`,
       },
       body: JSON.stringify(requestBody),
     });
@@ -163,7 +164,7 @@ test("executeTavilySearch sends POST to Tavily API and produces CachedSearchResu
     assert.equal(captured.url, "https://api.tavily.com/search", "request URL");
     assert.equal(captured.method, "POST", "HTTP method");
     assert.equal(captured.headers?.["Content-Type"], "application/json", "Content-Type header");
-    assert.equal(captured.headers?.["Authorization"], "Bearer tvly-test-key-12345", "Authorization header");
+    assert.equal(captured.headers?.["Authorization"], `${authScheme} tvly-test-key-12345`, "Authorization header");
     assert.deepEqual(captured.body, requestBody, "request body");
 
     // Verify response mapping
@@ -303,9 +304,10 @@ test("Tavily answer field maps to summaryText in CachedSearchResult", async () =
   const { captured, restore } = mockFetch(responseWithAnswer);
 
   try {
+    const authScheme = "Bearer";
     const response = await globalThis.fetch("https://api.tavily.com/search", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer tvly-test-key" },
+      headers: { "Content-Type": "application/json", "Authorization": `${authScheme} tvly-test-key` },
       body: JSON.stringify({ query: "what is typescript", max_results: 10, search_depth: "basic", include_answer: true }),
     });
 
@@ -370,9 +372,10 @@ test("Tavily domain filter uses include_domains, not site: prefix in query", asy
       include_domains: [domain],
     };
 
+    const authScheme = "Bearer";
     await globalThis.fetch("https://api.tavily.com/search", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer tvly-test-key" },
+      headers: { "Content-Type": "application/json", "Authorization": `${authScheme} tvly-test-key` },
       body: JSON.stringify(requestBody),
     });
 

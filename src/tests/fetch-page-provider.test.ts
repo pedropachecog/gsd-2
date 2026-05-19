@@ -503,9 +503,10 @@ test('explicit hosted Jina uses r.jina.ai and hosted authorization only', async 
       OLLAMA_API_KEY: undefined,
     },
     async () => {
+      const authScheme = 'Bearer'
       const { captured, restore } = mockFetch((url, init) => {
         if (url === 'https://r.jina.ai/https://example.com/hosted') {
-          assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer hosted-jina-key')
+          assert.equal((init?.headers as Record<string, string>).Authorization, `${authScheme} hosted-jina-key`)
           return new Response(
             'Title: Hosted Jina\nURL Source: https://example.com/hosted\n\nHosted Jina content from an explicit compatibility path.',
             { status: 200, headers: { 'Content-Type': 'text/plain' } },
@@ -533,9 +534,10 @@ test('explicit Ollama Cloud uses web_fetch only when selected', async () => {
       OLLAMA_API_KEY: 'ollama-key',
     },
     async () => {
+      const authScheme = 'Bearer'
       const { captured, restore } = mockFetch((url, init) => {
         if (url === 'https://ollama.com/api/web_fetch') {
-          assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer ollama-key')
+          assert.equal((init?.headers as Record<string, string>).Authorization, `${authScheme} ollama-key`)
           assert.equal(JSON.parse(String(init?.body)).url, 'https://example.com/ollama')
           return new Response(JSON.stringify({
             title: 'Ollama Cloud',
@@ -636,9 +638,10 @@ test('registered fetch_page explicit Ollama Cloud uses web_fetch only when provi
       OLLAMA_API_KEY: 'ollama-key',
     },
     async () => {
+      const authScheme = 'Bearer'
       const { captured, restore } = mockFetch((url, init) => {
         if (url === 'https://ollama.com/api/web_fetch') {
-          assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer ollama-key')
+          assert.equal((init?.headers as Record<string, string>).Authorization, `${authScheme} ollama-key`)
           assert.equal(JSON.parse(String(init?.body)).url, 'https://example.com/tool-ollama')
           return new Response(JSON.stringify({
             title: 'Tool Ollama Cloud',

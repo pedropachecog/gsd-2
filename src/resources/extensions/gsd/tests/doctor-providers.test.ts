@@ -211,7 +211,7 @@ test("runProviderChecks detects Anthropic key from ANTHROPIC_API_KEY env var", (
   // Isolate from real HOME so loadEffectiveGSDPreferences returns null (default → anthropic)
   // and auth.json lookups hit an empty directory.
   const tmpHome = realpathSync(mkdtempSync(join(tmpdir(), "gsd-providers-env-test-")));
-  withEnv({ ANTHROPIC_API_KEY: "sk-ant-test-key", ANTHROPIC_OAUTH_TOKEN: undefined, HOME: tmpHome }, () => {
+  withEnv({ ANTHROPIC_API_KEY: "anthropic-test-key", ANTHROPIC_OAUTH_TOKEN: undefined, HOME: tmpHome }, () => {
     try {
       const results = runProviderChecks();
       const anthropic = results.find(r => r.name === "anthropic");
@@ -329,7 +329,7 @@ test("runProviderChecks detects key from auth.json", () => {
     // AuthStorage persists credentials with provider ID as the top-level key:
     // { "anthropic": { "type": "api_key", "key": "..." } }
     const authData = {
-      anthropic: { type: "api_key", key: "sk-ant-from-auth-json" },
+      anthropic: { type: "api_key", key: "anthropic-from-auth-json" },
     };
     writeFileSync(join(agentDir, "auth.json"), JSON.stringify(authData));
 

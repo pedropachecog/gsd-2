@@ -391,7 +391,7 @@ test("successful browser onboarding restarts the stale bridge child and unlocks 
         body: JSON.stringify({
           action: "save_api_key",
           providerId: "openai",
-          apiKey: "sk-valid-123456",
+          apiKey: "valid-openai-fixture-key",
         }),
       }),
     );
@@ -444,7 +444,7 @@ test("refresh failures keep the workspace locked and expose the failed bridge-re
         body: JSON.stringify({
           action: "save_api_key",
           providerId: "openai",
-          apiKey: "sk-valid-123456",
+          apiKey: "valid-openai-fixture-key",
         }),
       }),
     );

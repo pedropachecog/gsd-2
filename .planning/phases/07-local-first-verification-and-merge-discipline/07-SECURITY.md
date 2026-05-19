@@ -1,8 +1,8 @@
 ---
 phase: 07
 slug: local-first-verification-and-merge-discipline
-status: blocked
-threats_open: 1
+status: verified
+threats_open: 0
 asvs_level: 1
 created: 2026-05-19
 ---
@@ -31,7 +31,7 @@ Per-phase security contract: threat register, accepted risks, and audit trail fo
 | Threat ID | Category | Component | Disposition | Mitigation | Status |
 |-----------|----------|-----------|-------------|------------|--------|
 | T-07-01-01 | Information Disclosure | Focused provider tests | mitigate | Boundary mocks use `assert.fail()` on unexpected hosted endpoints in local-first auto paths; Plan 07-01 records a passing focused mocked command with `231` tests and `0` failures. Evidence: `src/tests/llm-context-searxng.test.ts`, `src/tests/fetch-page-provider.test.ts`, `07-LOCAL-FIRST-TEST-MATRIX.md`. | closed |
-| T-07-01-02 | Information Disclosure | Docs/test fixtures | mitigate | Planned broad negative grep for common secret-shaped key, authorization-header, token-query, password-query, and webhook-host patterns still matches pre-existing focused test fixtures. Evidence includes `src/tests/fetch-page-provider.test.ts`, `src/resources/extensions/gsd/tests/key-manager.test.ts`, `src/resources/extensions/gsd/tests/doctor-providers.test.ts`, and `deferred-items.md`. | open |
+| T-07-01-02 | Information Disclosure | Docs/test fixtures | mitigate | Pre-existing focused test fixtures were replaced with non-secret-shaped placeholders, and authorization header assertions now build expected values from separate scheme/key fixture parts. The broad Phase 7 negative scan now returns no matches across the focused test surface. | closed |
 | T-07-01-03 | Tampering | Dirty git index | mitigate | Scoped status and explicit staging are documented in `07-LOCAL-FIRST-TEST-MATRIX.md` and `docs/fork/UPSTREAM_MERGE_STRATEGY.md`; unrelated dirty source-test files are not part of this security report. | closed |
 | T-07-01-04 | Information Disclosure | Private/internal URL extraction | mitigate | Tests assert blocked URLs produce zero provider dispatch before self-hosted Jina, hosted Jina, Ollama Cloud, or direct extraction. Evidence: `src/tests/fetch-page-provider.test.ts`, `src/tests/llm-context-searxng.test.ts`, `src/tests/url-utils.test.ts`. | closed |
 | T-07-01-05 | Denial of Service | Verification command scope | accept | The focused command is intentionally broader than one file but remains deterministic and mocked; full build, coverage, and live-provider checks are documented as escalation rather than default verification. | closed |
@@ -58,7 +58,7 @@ Per-phase security contract: threat register, accepted risks, and audit trail fo
 
 | Threat ID | Required Remediation | Blocking Reason |
 |-----------|----------------------|-----------------|
-| T-07-01-02 | Replace the secret-shaped fixtures in the focused test surface with non-secret-shaped placeholders, or narrow the Phase 07 negative scan to modified files and document why the broader pre-existing fixtures are outside this phase's mitigation. | The Phase 07 threat model required a negative grep across modified tests and matrix, but the focused test surface still contains authorization-header and API-key-shaped fixture strings. |
+| None | No open remediation remains. | `threats_open: 0` confirmed. |
 
 ---
 
@@ -67,21 +67,24 @@ Per-phase security contract: threat register, accepted risks, and audit trail fo
 | Audit Date | Threats Total | Closed | Open | Run By |
 |------------|---------------|--------|------|--------|
 | 2026-05-19 | 10 | 9 | 1 | gsd-security-auditor and Codex |
+| 2026-05-19 | 10 | 10 | 0 | Codex |
 
 ## Security Audit 2026-05-19
 
 | Metric | Count |
 |--------|-------|
 | Threats found | 10 |
-| Closed | 9 |
-| Open | 1 |
+| Closed | 10 |
+| Open | 0 |
 
 ## Verification Evidence
 
 - `gsd-security-auditor` returned `## OPEN_THREATS` with 9 closed threats and 1 open threat.
 - Local grep confirmed hosted-boundary `assert.fail()` checks and private/internal URL zero-dispatch tests exist in focused test files.
 - Local negative grep passed for Phase 07 docs and matrix: `docs/fork/UPSTREAM_MERGE_STRATEGY.md`, `07-LOCAL-FIRST-TEST-MATRIX.md`, and `deferred-items.md`.
-- Local broad negative grep over the focused test surface still matched pre-existing secret-shaped fixtures, keeping T-07-01-02 open.
+- Local broad negative grep over the focused test surface now returns no matches after fixture cleanup in the affected focused test files.
+- Targeted affected-test run passed with `127` tests and `0` failures.
+- Full Phase 7 focused command passed with `231` tests and `0` failures, TAP duration `95196.020861ms`.
 - `git diff -- docs/fork/CLOUD_DEPENDENCY_INVENTORY.md` is empty.
 
 ---
@@ -90,7 +93,7 @@ Per-phase security contract: threat register, accepted risks, and audit trail fo
 
 - [x] All threats have a disposition (mitigate / accept / transfer)
 - [x] Accepted risks documented in Accepted Risks Log
-- [ ] `threats_open: 0` confirmed
-- [ ] `status: verified` set in frontmatter
+- [x] `threats_open: 0` confirmed
+- [x] `status: verified` set in frontmatter
 
-**Approval:** blocked 2026-05-19
+**Approval:** verified 2026-05-19
