@@ -450,22 +450,25 @@ All claims in this research were verified or cited in-session; no `[ASSUMED]` cl
 |---|-------|---------|---------------|
 | None | No assumed claims. [VERIFIED: local research artifact] | All | None. [VERIFIED: local research artifact] |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **How much dedicated local model UX belongs in Phase 06?**
    - What we know: Phase 06 requires local model setup first, and existing docs/config support local/custom model entries in `~/.gsd/agent/models.json`. [VERIFIED: .planning/ROADMAP.md][VERIFIED: docs/custom-models.md][VERIFIED: src/onboarding.ts]
    - What's unclear: The user decisions do not specify whether the CLI/web should add an Ollama-specific first-class flow or relabel/extend the existing custom OpenAI-compatible model flow. [VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-CONTEXT.md][VERIFIED: src/onboarding.ts]
    - Recommendation: Plan the smallest portable path: a local model setup option backed by existing `models.json`/custom OpenAI-compatible configuration, with inline examples for local endpoints. [VERIFIED: docs/custom-models.md][VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-CONTEXT.md]
+   - Resolution: Phase 06 plans use the existing `models.json` / custom OpenAI-compatible local model path with inline local examples instead of introducing a new model runtime provider. [VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-01-PLAN.md][VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-02-PLAN.md]
 
 2. **Should the key-manager command name change?**
    - What we know: The existing implementation is named key-manager and manages provider credentials/values. [VERIFIED: src/resources/extensions/gsd/key-manager.ts]
    - What's unclear: The context requires local values not be visually treated as API keys, but it does not require renaming command IDs. [VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-CONTEXT.md]
    - Recommendation: Keep command IDs stable for compatibility and change headings/prompts/dashboard labels to `Local services` and `Cloud providers`. [VERIFIED: .planning/REQUIREMENTS.md][VERIFIED: src/resources/extensions/gsd/key-manager.ts]
+   - Resolution: Phase 06 plans keep `/gsd keys` and `/gsd config` command IDs stable while changing broad headings, prompts, grouping, and display labels to distinguish local service values from cloud provider API keys. [VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-01-PLAN.md][VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-03-PLAN.md]
 
 3. **Where should web local service setup appear in the step order?**
    - What we know: Web onboarding currently has required provider/authentication steps and an optional/extras step. [VERIFIED: web/components/gsd/onboarding-gate.tsx]
    - What's unclear: The context does not lock exact web component layout. [VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-CONTEXT.md]
    - Recommendation: Expose Local services before Cloud providers in the optional/setup area, keep them non-blocking, and keep existing hosted setup reachable after local options. [VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-CONTEXT.md]
+   - Resolution: Phase 06 plans put local service configuration in the existing optional onboarding area, relabeled as the `Services` step, with `Local services` before `Cloud providers` and non-blocking Continue behavior. [VERIFIED: .planning/phases/06-local-first-onboarding-and-provider-ux/06-02-PLAN.md]
 
 ## Environment Availability
 
