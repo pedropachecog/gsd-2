@@ -31,7 +31,7 @@ const WIZARD_STEPS = [
   { id: "provider", label: "Provider" },
   { id: "authenticate", label: "Auth" },
   { id: "devRoot", label: "Root" },
-  { id: "optional", label: "Extras" },
+  { id: "optional", label: "Services" },
   { id: "remote", label: "Remote" },
   { id: "ready", label: "Ready" },
   { id: "project", label: "Project" },
@@ -86,6 +86,7 @@ export function OnboardingGate() {
   const {
     refreshOnboarding,
     saveApiKey,
+    saveServiceConfig,
     startProviderFlow,
     submitProviderFlowInput,
     cancelProviderFlow,
@@ -254,6 +255,8 @@ export function OnboardingGate() {
               {stepIndex === 5 && (
                 <StepOptional
                   sections={onboarding.optional.sections}
+                  serviceGroups={onboarding.optional.serviceGroups}
+                  onSaveServiceConfig={saveServiceConfig}
                   onBack={() => goTo(4)}
                   onNext={() => goTo(6)}
                 />
