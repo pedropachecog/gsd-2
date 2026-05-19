@@ -103,6 +103,7 @@ export function OnboardingGate() {
   const [direction, setDirection] = useState(0)
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null)
   const [dismissedAfterSuccess, setDismissedAfterSuccess] = useState(false)
+  const [continueAfterAuthSuccess, setContinueAfterAuthSuccess] = useState(false)
   const [userMode, setUserMode] = useUserMode()
   const [selectedMode, setSelectedMode] = useState<UserMode | null>(userMode)
 
@@ -155,9 +156,10 @@ export function OnboardingGate() {
   // ─── Gate check ───
   if (!onboarding) return null
   const onboardingSettled =
-    !onboarding.locked ||
-    (onboarding.lastValidation?.status === "succeeded" &&
-      (onboarding.bridgeAuthRefresh.phase === "succeeded" || onboarding.bridgeAuthRefresh.phase === "idle"))
+    !continueAfterAuthSuccess &&
+    (!onboarding.locked ||
+      (onboarding.lastValidation?.status === "succeeded" &&
+        (onboarding.bridgeAuthRefresh.phase === "succeeded" || onboarding.bridgeAuthRefresh.phase === "idle")))
   if (!forceVisible && (onboardingSettled || shouldHideAfterSuccess)) return null
 
   const stepLabel = WIZARD_STEPS[stepIndex]?.label ?? ""
@@ -237,7 +239,11 @@ export function OnboardingGate() {
                       next && !next.locked &&
                       (next.bridgeAuthRefresh.phase === "succeeded" || next.bridgeAuthRefresh.phase === "idle"),
                     )
-                    if (settled) { setDismissedAfterSuccess(true); void refreshBoot() }
+                    if (settled) {
+                      setContinueAfterAuthSuccess(true)
+                      goTo(4)
+                      void refreshBoot()
+                    }
                     return next
                   }}
                   onStartFlow={(pid) => void startProviderFlow(pid)}
@@ -292,6 +298,7 @@ export function OnboardingGate() {
                   }}
                   onFinish={() => {
                     const mode = selectedMode ?? userMode
+                    setDismissedAfterSuccess(true)
                     navigateToGSDView("dashboard")
                     void refreshBoot()
                   }}

@@ -232,3 +232,13 @@ test("Services step source keeps exact local-first copy and non-blocking continu
   assert.doesNotMatch(source, /disabled=\{[^}]*noLocalServicesConfigured/)
   assert.equal(source.includes('data-testid="onboarding-optional-continue"'), true, continueButtonAssertion)
 })
+
+test("Onboarding gate keeps optional services reachable after required auth succeeds", () => {
+  const source = readFileSync(join(repoRoot, "web/components/gsd/onboarding-gate.tsx"), "utf-8")
+  const saveApiKeyBody = source.match(/onSaveApiKey=\{async[\s\S]*?return next\s*\n\s*\}\}/)?.[0] ?? ""
+
+  assert.match(source, /continueAfterAuthSuccess/)
+  assert.match(saveApiKeyBody, /setContinueAfterAuthSuccess\(true\)/)
+  assert.match(saveApiKeyBody, /goTo\(4\)/)
+  assert.doesNotMatch(saveApiKeyBody, /setDismissedAfterSuccess\(true\)/)
+})
