@@ -139,8 +139,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 07-01: Add/organize focused local-first tests.
-- [ ] 07-02: Write fork-delta inventory and upstream merge verification checklist.
+- [ ] 07-01-PLAN.md - Add/organize focused local-first tests.
+- [ ] 07-02-PLAN.md - Write fork-delta inventory and upstream merge verification checklist.
 
 ## Progress
 
