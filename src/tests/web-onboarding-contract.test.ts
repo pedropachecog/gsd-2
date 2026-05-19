@@ -448,6 +448,7 @@ test("save_service_config persists local services, updates env, and keeps requir
     assert.equal(authStorage.getCredentialsForProvider("searxng")[0]?.key, "http://localhost:8080");
     assert.equal(searxngPayload.onboarding.locked, true);
     assert.equal(searxngPayload.onboarding.lockReason, "required_setup");
+    assert.equal(searxngPayload.onboarding.required.satisfied, false);
     assert.equal(searxngPayload.onboarding.optional.serviceGroups[0].providers.find((provider: any) => provider.id === "searxng").status, "ready");
 
     const jinaResponse = await onboardingRoute.POST(
@@ -461,8 +462,12 @@ test("save_service_config persists local services, updates env, and keeps requir
       }),
     );
     assert.equal(jinaResponse.status, 200);
+    const jinaPayload = (await jinaResponse.json()) as any;
     assert.equal(process.env.JINA_BASE_URL, "http://127.0.0.1:3000");
     assert.equal(authStorage.getCredentialsForProvider("jina-base-url")[0]?.key, "http://127.0.0.1:3000");
+    assert.equal(jinaPayload.onboarding.locked, true);
+    assert.equal(jinaPayload.onboarding.lockReason, "required_setup");
+    assert.equal(jinaPayload.onboarding.required.satisfied, false);
 
     const neuledgeResponse = await onboardingRoute.POST(
       projectRequest(fixture.projectCwd, "/api/onboarding", {
@@ -475,8 +480,12 @@ test("save_service_config persists local services, updates env, and keeps requir
       }),
     );
     assert.equal(neuledgeResponse.status, 200);
+    const neuledgePayload = (await neuledgeResponse.json()) as any;
     assert.equal(process.env.NEULEDGE_CONTEXT_BIN, "/usr/local/bin/neuledge");
     assert.equal(authStorage.getCredentialsForProvider("neuledge")[0]?.key, "/usr/local/bin/neuledge");
+    assert.equal(neuledgePayload.onboarding.locked, true);
+    assert.equal(neuledgePayload.onboarding.lockReason, "required_setup");
+    assert.equal(neuledgePayload.onboarding.required.satisfied, false);
 
     const windowsPathResponse = await onboardingRoute.POST(
       projectRequest(fixture.projectCwd, "/api/onboarding", {
