@@ -332,15 +332,13 @@ All claims in this research were verified or cited during this session; no `[ASS
 
 ## Open Questions
 
-1. **Should Plan 07-01 add an npm script for the focused local-first command?**
-   - What we know: The explicit command passed and is long. [VERIFIED: focused command run 2026-05-19]
-   - What's unclear: The phase context delegates exact test grouping and command ordering to the builder, but it does not lock whether to add a package script. [VERIFIED: 07-CONTEXT.md]
-   - Recommendation: Add a script only if the planner judges the command length harms usability; otherwise document the explicit command in `UPSTREAM_MERGE_STRATEGY.md` to avoid package metadata churn. [VERIFIED: AGENTS.md; 07-CONTEXT.md]
+1. **RESOLVED: Plan 07-01 should not add an npm script for the focused local-first command by default.**
+   - Decision: Document the explicit focused `node --test` command in the Phase 07 matrix and in `UPSTREAM_MERGE_STRATEGY.md` instead of changing `package.json` by default. [VERIFIED: 07-01-PLAN.md; 07-02-PLAN.md]
+   - Rationale: The explicit command already passed and avoids package metadata churn in a dirty brownfield fork while still giving maintainers an exact command. [VERIFIED: focused command run 2026-05-19; AGENTS.md]
 
-2. **Should `CLOUD_DEPENDENCY_INVENTORY.md` be edited?**
-   - What we know: It already classifies SearXNG, Context7, Neuledge, self-hosted Jina, hosted Jina, Ollama Cloud, and onboarding/provider UX rows with tests and phase ownership. [VERIFIED: docs/fork/CLOUD_DEPENDENCY_INVENTORY.md]
-   - What's unclear: Whether Phase 07 implementation finds stale file/test ownership after final test organization. [VERIFIED: 07-CONTEXT.md]
-   - Recommendation: Do not touch it unless a concrete stale classification or ownership detail is found. [VERIFIED: 07-CONTEXT.md]
+2. **RESOLVED: `CLOUD_DEPENDENCY_INVENTORY.md` should change only if stale classification or ownership is found.**
+   - Decision: Keep `docs/fork/UPSTREAM_MERGE_STRATEGY.md` as the authoritative Phase 07 fork-delta and merge-discipline edit target; do not edit `CLOUD_DEPENDENCY_INVENTORY.md` unless execution finds stale hosted/local classification, provider behavior, privacy risk, cost risk, runtime risk, or file/test ownership. [VERIFIED: 07-CONTEXT.md; 07-02-PLAN.md]
+   - Rationale: The inventory already classifies SearXNG, Context7, Neuledge, self-hosted Jina, hosted Jina, Ollama Cloud, and onboarding/provider UX rows with tests and phase ownership, and D-11 gates edits on concrete stale data. [VERIFIED: docs/fork/CLOUD_DEPENDENCY_INVENTORY.md; 07-CONTEXT.md]
 
 ## Environment Availability
 
