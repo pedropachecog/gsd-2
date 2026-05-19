@@ -132,7 +132,7 @@ node --import ./src/resources/extensions/gsd/tests/resolve-ts.mjs \
 Before committing after a merge, stage only explicit phase-owned paths and inspect the index:
 
 ```bash
-git add docs/fork/UPSTREAM_MERGE_STRATEGY.md
+git add -- <phase-owned-path-1> <phase-owned-path-2>
 git diff --cached --name-only
 ```
 
