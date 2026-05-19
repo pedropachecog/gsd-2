@@ -144,6 +144,7 @@ export function OnboardingGate() {
     const isUnlocked = !onboarding.locked
     const bridgeDone = onboarding.bridgeAuthRefresh.phase === "succeeded" || onboarding.bridgeAuthRefresh.phase === "idle"
     if (!isUnlocked || !bridgeDone) return
+    setContinueAfterAuthSuccess(true)
     const t = window.setTimeout(() => goTo(4), 0)
     return () => window.clearTimeout(t)
   }, [onboarding, goTo, stepIndex, authWasLockedOnArrival])

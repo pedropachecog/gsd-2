@@ -236,8 +236,11 @@ test("Services step source keeps exact local-first copy and non-blocking continu
 test("Onboarding gate keeps optional services reachable after required auth succeeds", () => {
   const source = readFileSync(join(repoRoot, "web/components/gsd/onboarding-gate.tsx"), "utf-8")
   const saveApiKeyBody = source.match(/onSaveApiKey=\{async[\s\S]*?return next\s*\n\s*\}\}/)?.[0] ?? ""
+  const authSuccessEffectBody = source.match(/useEffect\(\(\) => \{\n\s*if \(!onboarding\) return[\s\S]*?window\.clearTimeout\(t\)\s*\n\s*\}, \[onboarding, goTo, stepIndex, authWasLockedOnArrival\]\)/)?.[0] ?? ""
 
   assert.match(source, /continueAfterAuthSuccess/)
+  assert.match(authSuccessEffectBody, /setContinueAfterAuthSuccess\(true\)/)
+  assert.match(authSuccessEffectBody, /goTo\(4\)/)
   assert.match(saveApiKeyBody, /setContinueAfterAuthSuccess\(true\)/)
   assert.match(saveApiKeyBody, /goTo\(4\)/)
   assert.doesNotMatch(saveApiKeyBody, /setDismissedAfterSuccess\(true\)/)
