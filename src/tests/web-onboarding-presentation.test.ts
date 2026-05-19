@@ -237,6 +237,7 @@ test("Onboarding gate keeps optional services reachable after required auth succ
   const source = readFileSync(join(repoRoot, "web/components/gsd/onboarding-gate.tsx"), "utf-8")
   const saveApiKeyBody = source.match(/onSaveApiKey=\{async[\s\S]*?return next\s*\n\s*\}\}/)?.[0] ?? ""
   const authSuccessEffectBody = source.match(/useEffect\(\(\) => \{\n\s*if \(!onboarding\) return[\s\S]*?window\.clearTimeout\(t\)\s*\n\s*\}, \[onboarding, goTo, stepIndex, authWasLockedOnArrival\]\)/)?.[0] ?? ""
+  const authenticateBlock = source.match(/<StepAuthenticate[\s\S]*?bridgeRefreshError=\{onboarding\.bridgeAuthRefresh\.error\}\s*\/>/)?.[0] ?? ""
 
   assert.match(source, /continueAfterAuthSuccess/)
   assert.match(authSuccessEffectBody, /setContinueAfterAuthSuccess\(true\)/)
@@ -244,4 +245,6 @@ test("Onboarding gate keeps optional services reachable after required auth succ
   assert.match(saveApiKeyBody, /setContinueAfterAuthSuccess\(true\)/)
   assert.match(saveApiKeyBody, /goTo\(4\)/)
   assert.doesNotMatch(saveApiKeyBody, /setDismissedAfterSuccess\(true\)/)
+  assert.match(authenticateBlock, /onNext=\{\(\) => goTo\(4\)\}/)
+  assert.doesNotMatch(authenticateBlock, /onNext=\{\(\) => goTo\(2\)\}/)
 })

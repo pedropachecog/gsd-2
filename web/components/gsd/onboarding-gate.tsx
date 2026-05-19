@@ -251,7 +251,7 @@ export function OnboardingGate() {
                   onSubmitFlowInput={(fid, input) => void submitProviderFlowInput(fid, input)}
                   onCancelFlow={(fid) => void cancelProviderFlow(fid)}
                   onBack={() => goTo(2)}
-                  onNext={() => goTo(2)}
+                  onNext={() => goTo(4)}
                   bridgeRefreshPhase={onboarding.bridgeAuthRefresh.phase}
                   bridgeRefreshError={onboarding.bridgeAuthRefresh.error}
                 />
