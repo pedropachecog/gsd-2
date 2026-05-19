@@ -17,10 +17,17 @@ import { existsSync, statSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { getErrorMessage } from "./error-utils.js";
+import {
+  CLOUD_PROVIDERS_LABEL,
+  LOCAL_SERVICE_CONFIGS,
+  LOCAL_SERVICES_LABEL,
+  validateServiceConfigValue,
+} from "../../../local-first-setup.js";
 
 // ─── Provider Registry ─────────────────────────────────────────────────────────
 
 export type ProviderCategory = "llm" | "tool" | "search" | "remote";
+export type ProviderSetupGroup = "local_services" | "cloud_providers" | "remote_integrations";
 
 export interface ProviderInfo {
   id: string;
@@ -31,7 +38,17 @@ export interface ProviderInfo {
   hasOAuth?: boolean;
   dashboardUrl?: string;
   valueLabel?: string;
+  setupGroup?: ProviderSetupGroup;
 }
+
+const REMOVE_SERVICE_CONFIG_TITLE = "Remove service config:";
+const REMOVE_SERVICE_CONFIG_MESSAGE = "Remove this saved value? GSD may use the next configured fallback.";
+const REMOVE_CLOUD_PROVIDER_KEY_TITLE = "Remove cloud provider key:";
+const REMOVE_CLOUD_PROVIDER_KEY_MESSAGE = "Remove this API key? Requests to that provider will stop until you add it again.";
+const REMOVE_SERVICE_CONFIG_CONFIRMATION = "Remove service config: Remove this saved value? GSD may use the next configured fallback.";
+const REMOVE_CLOUD_PROVIDER_KEY_CONFIRMATION = "Remove cloud provider key: Remove this API key? Requests to that provider will stop until you add it again.";
+void REMOVE_SERVICE_CONFIG_CONFIRMATION;
+void REMOVE_CLOUD_PROVIDER_KEY_CONFIRMATION;
 
 export const PROVIDER_REGISTRY: ProviderInfo[] = [
   // LLM Providers
@@ -52,21 +69,31 @@ export const PROVIDER_REGISTRY: ProviderInfo[] = [
   { id: "azure-openai-responses", label: "Azure OpenAI",      category: "llm", envVar: "AZURE_OPENAI_API_KEY" },
 
   // Tool Keys
-  { id: "neuledge",  label: "Neuledge Context",  category: "tool", envVar: "NEULEDGE_CONTEXT_BIN", valueLabel: "CLI path" },
-  { id: "context7",  label: "Context7 Docs (hosted optional)", category: "tool", envVar: "CONTEXT7_API_KEY",  dashboardUrl: "context7.com/dashboard" },
-  { id: "jina-base-url", label: "Jina Reader (self-hosted)", category: "tool", envVar: "JINA_BASE_URL", valueLabel: "Base URL" },
-  { id: "jina",      label: "Jina Reader (hosted optional)",  category: "tool", envVar: "JINA_API_KEY", dashboardUrl: "jina.ai/api" },
+  { id: "neuledge",  label: "Neuledge Context",  category: "tool", envVar: "NEULEDGE_CONTEXT_BIN", valueLabel: "CLI path", setupGroup: "local_services" },
+  { id: "context7",  label: "Context7 Docs cloud", category: "tool", envVar: "CONTEXT7_API_KEY",  dashboardUrl: "context7.com/dashboard", setupGroup: "cloud_providers" },
+  { id: "jina-base-url", label: "Jina Reader self-hosted", category: "tool", envVar: "JINA_BASE_URL", valueLabel: "Base URL", setupGroup: "local_services" },
+  { id: "jina",      label: "Jina Reader cloud",  category: "tool", envVar: "JINA_API_KEY", dashboardUrl: "jina.ai/api", setupGroup: "cloud_providers" },
 
   // Search Providers
-  { id: "tavily",    label: "Tavily Search",      category: "search", envVar: "TAVILY_API_KEY",  dashboardUrl: "tavily.com/app/api-keys" },
-  { id: "brave",     label: "Brave Search",       category: "search", envVar: "BRAVE_API_KEY",   dashboardUrl: "brave.com/search/api" },
-  { id: "searxng",   label: "SearXNG",            category: "search", envVar: "SEARXNG_BASE_URL", valueLabel: "Base URL" },
+  { id: "tavily",    label: "Tavily Search",      category: "search", envVar: "TAVILY_API_KEY",  dashboardUrl: "tavily.com/app/api-keys", setupGroup: "cloud_providers" },
+  { id: "brave",     label: "Brave Search",       category: "search", envVar: "BRAVE_API_KEY",   dashboardUrl: "brave.com/search/api", setupGroup: "cloud_providers" },
+  { id: "searxng",   label: "SearXNG",            category: "search", envVar: "SEARXNG_BASE_URL", valueLabel: "Base URL", setupGroup: "local_services" },
 
   // Remote Integrations
-  { id: "discord_bot",  label: "Discord Bot",     category: "remote", envVar: "DISCORD_BOT_TOKEN" },
-  { id: "slack_bot",    label: "Slack Bot",        category: "remote", envVar: "SLACK_BOT_TOKEN",   prefixes: ["xoxb-"] },
-  { id: "telegram_bot", label: "Telegram Bot",     category: "remote", envVar: "TELEGRAM_BOT_TOKEN" },
+  { id: "discord_bot",  label: "Discord Bot",     category: "remote", envVar: "DISCORD_BOT_TOKEN", setupGroup: "remote_integrations" },
+  { id: "slack_bot",    label: "Slack Bot",        category: "remote", envVar: "SLACK_BOT_TOKEN",   prefixes: ["xoxb-"], setupGroup: "remote_integrations" },
+  { id: "telegram_bot", label: "Telegram Bot",     category: "remote", envVar: "TELEGRAM_BOT_TOKEN", setupGroup: "remote_integrations" },
 ];
+
+for (const config of LOCAL_SERVICE_CONFIGS) {
+  const provider = PROVIDER_REGISTRY.find((entry) => entry.id === config.id);
+  if (provider) {
+    provider.label = config.label;
+    provider.envVar = config.env;
+    provider.valueLabel = config.valueLabel;
+    provider.setupGroup = "local_services";
+  }
+}
 
 // ─── Utilities ──────────────────────────────────────────────────────────────────
 
@@ -95,7 +122,30 @@ export function maskDisplayUrl(value: string): string {
 }
 
 function displayCredentialValue(provider: ProviderInfo, value: string): string {
-  return provider.valueLabel === "Base URL" ? maskDisplayUrl(value) : maskKey(value);
+  if (provider.valueLabel === "Base URL") return maskDisplayUrl(value);
+  if (provider.valueLabel === "CLI path") return value;
+  return maskKey(value);
+}
+
+function getProviderValueLabel(provider: ProviderInfo): string {
+  return provider.valueLabel ?? "API key";
+}
+
+function getProviderSavedValueLabel(provider: ProviderInfo): string {
+  return provider.setupGroup === "local_services" ? "saved value" : getProviderValueLabel(provider);
+}
+
+function getProviderValueKind(provider: ProviderInfo): string {
+  return provider.setupGroup === "local_services" ? "service config" : getProviderValueLabel(provider);
+}
+
+function describeCredentialForProvider(provider: ProviderInfo, cred: AuthCredential): string {
+  if (cred.type === "api_key") {
+    const apiCred = cred as ApiKeyCredential;
+    if (!apiCred.key) return `empty ${getProviderSavedValueLabel(provider)}`;
+    if (provider.valueLabel) return `${provider.valueLabel} (${displayCredentialValue(provider, apiCred.key)})`;
+  }
+  return describeCredential(cred);
 }
 
 /**
@@ -190,10 +240,8 @@ export function getAllKeyStatuses(auth: AuthStorage): KeyStatus[] {
       }
       const desc =
         creds.length > 1
-          ? `${creds.length} keys (round-robin)`
-          : provider.valueLabel === "Base URL" && firstCred.type === "api_key"
-            ? `Base URL (${maskDisplayUrl((firstCred as ApiKeyCredential).key)})`
-            : describeCredential(firstCred);
+          ? `${creds.length} ${getProviderValueKind(provider)}s (round-robin)`
+          : describeCredentialForProvider(provider, firstCred);
       return {
         provider,
         configured: true,
@@ -234,17 +282,16 @@ export function getAllKeyStatuses(auth: AuthStorage): KeyStatus[] {
  * Format statuses into a grouped dashboard string.
  */
 export function formatKeyDashboard(statuses: KeyStatus[]): string {
-  const categories: { label: string; key: ProviderCategory }[] = [
-    { label: "LLM Providers", key: "llm" },
-    { label: "Search Providers", key: "search" },
-    { label: "Tool Keys", key: "tool" },
-    { label: "Remote Integrations", key: "remote" },
+  const categories: { label: string; predicate: (status: KeyStatus) => boolean }[] = [
+    { label: LOCAL_SERVICES_LABEL, predicate: (status) => status.provider.setupGroup === "local_services" },
+    { label: CLOUD_PROVIDERS_LABEL, predicate: (status) => status.provider.setupGroup === "cloud_providers" || (status.provider.category !== "remote" && status.provider.setupGroup !== "local_services") },
+    { label: "Remote Integrations", predicate: (status) => status.provider.category === "remote" },
   ];
 
-  const lines: string[] = ["GSD API Key Manager\n"];
+  const lines: string[] = ["GSD provider configuration manager\n"];
 
   for (const cat of categories) {
-    const items = statuses.filter((s) => s.provider.category === cat.key);
+    const items = statuses.filter(cat.predicate);
     if (items.length === 0) continue;
 
     lines.push(`  ${cat.label}`);
@@ -303,7 +350,7 @@ export async function handleAddKey(
       const existing = creds.length > 0 ? " (configured)" : "";
       return `[${p.category}] ${p.label}${existing}`;
     });
-    const choice = await ctx.ui.select("Add key for which provider?", options);
+    const choice = await ctx.ui.select("Add provider configuration for which provider?", options);
     if (!choice || typeof choice !== "string") return false;
 
     const idx = options.indexOf(choice);
@@ -330,16 +377,19 @@ export async function handleAddKey(
     }
   }
 
-  // API key input
   const input = await ctx.ui.input(
-    `${provider.valueLabel ?? "API key"} for ${provider.label}:`,
-    provider.envVar ? `or set ${provider.envVar} env var` : "paste your key here",
+    `${getProviderValueLabel(provider)} for ${provider.label}:`,
+    provider.envVar
+      ? `or set ${provider.envVar} env var`
+      : provider.setupGroup === "local_services"
+        ? "paste your service config here"
+        : "paste your key here",
   );
 
   if (input === null || input === undefined) return false;
   const key = input.trim();
   if (!key) {
-    ctx.ui.notify("No key provided.", "warning");
+    ctx.ui.notify(`No ${getProviderSavedValueLabel(provider)} provided.`, "warning");
     return false;
   }
 
@@ -360,7 +410,7 @@ export async function handleAddKey(
   }
 
   const displayValue = displayCredentialValue(provider, key);
-  ctx.ui.notify(`${provider.valueLabel ?? "Key"} saved for ${provider.label}: ${displayValue}`, "success");
+  ctx.ui.notify(`${getProviderValueLabel(provider)} saved for ${provider.label}: ${displayValue}`, "success");
   return true;
 }
 
@@ -390,12 +440,12 @@ export async function handleRemoveKey(
     });
 
     if (configured.length === 0) {
-      ctx.ui.notify("No keys configured to remove.", "info");
+      ctx.ui.notify("No provider configuration values saved to remove.", "info");
       return false;
     }
 
     const options = configured.map((p) => p.label);
-    const choice = await ctx.ui.select("Remove key for which provider?", options);
+    const choice = await ctx.ui.select("Remove provider configuration for which provider?", options);
     if (!choice || typeof choice !== "string") return false;
 
     provider = configured.find((p) => p.label === choice);
@@ -404,17 +454,17 @@ export async function handleRemoveKey(
 
   const creds = auth.getCredentialsForProvider(provider.id);
   if (creds.length === 0) {
-    ctx.ui.notify(`No keys found for ${provider.label}.`, "info");
+    ctx.ui.notify(`No saved value found for ${provider.label}.`, "info");
     return false;
   }
 
   // Multi-key handling
   if (creds.length > 1) {
-    const options = creds.map((c, i) => `[${i + 1}] ${describeCredential(c)}`);
+    const options = creds.map((c, i) => `[${i + 1}] ${describeCredentialForProvider(provider, c)}`);
     options.push("Remove all");
 
     const choice = await ctx.ui.select(
-      `${provider.label} has ${creds.length} keys. Remove which?`,
+      `${provider.label} has ${creds.length} saved values. Remove which?`,
       options,
     );
     if (!choice || typeof choice !== "string") return false;
@@ -433,8 +483,10 @@ export async function handleRemoveKey(
     }
   } else {
     const confirmed = await ctx.ui.confirm(
-      "Remove key?",
-      `Remove ${describeCredential(creds[0])} for ${provider.label}?`,
+      provider.setupGroup === "local_services" ? REMOVE_SERVICE_CONFIG_TITLE : REMOVE_CLOUD_PROVIDER_KEY_TITLE,
+      provider.setupGroup === "local_services"
+        ? REMOVE_SERVICE_CONFIG_MESSAGE
+        : REMOVE_CLOUD_PROVIDER_KEY_MESSAGE,
     );
     if (!confirmed) return false;
     auth.remove(provider.id);
@@ -445,7 +497,7 @@ export async function handleRemoveKey(
     delete process.env[provider.envVar];
   }
 
-  ctx.ui.notify(`Key removed for ${provider.label}.`, "success");
+  ctx.ui.notify(`${getProviderSavedValueLabel(provider)} removed for ${provider.label}.`, "success");
   return true;
 }
 
@@ -529,13 +581,20 @@ export async function testProviderKey(
   provider: ProviderInfo,
   auth: AuthStorage,
 ): Promise<TestResult> {
-  // Get the API key
-  const key = await auth.getApiKey(provider.id);
-  if (!key || key === "<authenticated>") {
-    if (!key) {
+  const savedValue = await auth.getApiKey(provider.id);
+  if (!savedValue || savedValue === "<authenticated>") {
+    if (!savedValue) {
       return { provider, status: "skipped", message: "not configured" };
     }
     return { provider, status: "skipped", message: "uses credential chain (not testable)" };
+  }
+
+  if (provider.setupGroup === "local_services" && provider.valueLabel) {
+    const validation = validateServiceConfigValue(provider.id, savedValue);
+    if (!validation.ok) {
+      return { provider, status: "invalid", message: validation.message };
+    }
+    return { provider, status: "skipped", message: `${provider.valueLabel} shape valid; live local service check skipped` };
   }
 
   const endpoint = TEST_ENDPOINTS[provider.id];
@@ -546,16 +605,14 @@ export async function testProviderKey(
   // Special handling for Telegram (token in URL)
   let url = endpoint.url;
   if (provider.id === "telegram_bot") {
-    url = `https://api.telegram.org/bot${key}/getMe`;
-  } else if (provider.id === "searxng") {
-    url = `${key.replace(/\/+$/, "")}/search?q=test&format=json`;
+    url = `https://api.telegram.org/bot${savedValue}/getMe`;
   }
 
   // Special handling for Tavily (API key in body)
   let body = endpoint.body;
   if (provider.id === "tavily" && body) {
     const parsed = JSON.parse(body);
-    parsed.api_key = key;
+    parsed.api_key = savedValue;
     body = JSON.stringify(parsed);
   }
 
@@ -563,7 +620,7 @@ export async function testProviderKey(
   try {
     const res = await fetch(url, {
       method: endpoint.method ?? "GET",
-      headers: endpoint.headers?.(key) ?? {},
+      headers: endpoint.headers?.(savedValue) ?? {},
       body: body ?? undefined,
       signal: AbortSignal.timeout(15_000),
     });
@@ -654,7 +711,7 @@ export async function handleRotateKey(
     });
 
     if (configured.length === 0) {
-      ctx.ui.notify("No API keys configured to rotate.", "info");
+      ctx.ui.notify("No saved provider values configured to rotate.", "info");
       return false;
     }
 
@@ -670,7 +727,7 @@ export async function handleRotateKey(
   const apiKeyCreds = creds.filter((c) => c.type === "api_key") as ApiKeyCredential[];
 
   if (apiKeyCreds.length === 0) {
-    ctx.ui.notify(`No API keys for ${provider.label} (may use OAuth instead).`, "info");
+    ctx.ui.notify(`No saved values for ${provider.label} (may use OAuth instead).`, "info");
     return false;
   }
 
@@ -680,14 +737,18 @@ export async function handleRotateKey(
 
   // Prompt for new key
   const input = await ctx.ui.input(
-    `New ${provider.valueLabel ?? "API key"} for ${provider.label}:`,
-    provider.valueLabel === "Base URL" ? "paste the new URL here" : "paste your new key here",
+    `New ${getProviderValueLabel(provider)} for ${provider.label}:`,
+    provider.valueLabel === "Base URL"
+      ? "paste the new URL here"
+      : provider.valueLabel === "CLI path"
+        ? "paste the new path here"
+        : "paste your new key here",
   );
 
   if (input === null || input === undefined) return false;
   const newKey = input.trim();
   if (!newKey) {
-    ctx.ui.notify("No key provided. Rotation cancelled.", "warning");
+    ctx.ui.notify(`No ${getProviderSavedValueLabel(provider)} provided. Rotation cancelled.`, "warning");
     return false;
   }
 
@@ -704,8 +765,8 @@ export async function handleRotateKey(
 
   // Offer to test before saving
   const shouldTest = await ctx.ui.confirm(
-    "Test key?",
-    "Validate the new key before saving?",
+    provider.setupGroup === "local_services" ? "Validate service config?" : "Test key?",
+    provider.setupGroup === "local_services" ? "Validate the new saved value before saving?" : "Validate the new key before saving?",
   );
 
   if (shouldTest) {
@@ -714,14 +775,14 @@ export async function handleRotateKey(
     const result = await testProviderKey(provider, tempAuth);
 
     if (result.status === "invalid") {
-      ctx.ui.notify(`Key validation failed: ${result.message}. Rotation cancelled.`, "error");
+      ctx.ui.notify(`${getProviderValueLabel(provider)} validation failed: ${result.message}. Rotation cancelled.`, "error");
       return false;
     }
 
     if (result.status === "valid") {
-      ctx.ui.notify(`Key validated successfully (${result.latencyMs}ms).`, "success");
+      ctx.ui.notify(`${getProviderValueLabel(provider)} validated successfully (${result.latencyMs}ms).`, "success");
     } else {
-      ctx.ui.notify(`Key test result: ${result.message}. Proceeding anyway.`, "warning");
+      ctx.ui.notify(`${getProviderValueLabel(provider)} test result: ${result.message}. Proceeding anyway.`, "warning");
     }
   }
 
@@ -739,7 +800,7 @@ export async function handleRotateKey(
   }
 
   const displayValue = displayCredentialValue(provider, newKey);
-  ctx.ui.notify(`${provider.valueLabel ?? "Key"} rotated for ${provider.label}: ${displayValue}`, "success");
+  ctx.ui.notify(`${getProviderValueLabel(provider)} rotated for ${provider.label}: ${displayValue}`, "success");
   return true;
 }
 

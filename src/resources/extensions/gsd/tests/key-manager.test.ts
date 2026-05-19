@@ -9,6 +9,7 @@ import {
   findProvider,
   getAllKeyStatuses,
   formatKeyDashboard,
+  testProviderKey,
   formatTestResults,
   runKeyDoctor,
   formatDoctorFindings,
@@ -163,6 +164,24 @@ test("PROVIDER_REGISTRY includes all tool/search providers", () => {
   assert.ok(ids.includes("jina"));
 });
 
+test("PROVIDER_REGISTRY groups local services and cloud providers without legacy hosted labels", () => {
+  const searxng = findProvider("searxng");
+  const neuledge = findProvider("neuledge");
+  const jinaBaseUrl = findProvider("jina-base-url");
+  const context7 = findProvider("context7");
+  const jina = findProvider("jina");
+
+  assert.equal(searxng?.setupGroup, "local_services");
+  assert.equal(searxng?.valueLabel, "Base URL");
+  assert.equal(neuledge?.setupGroup, "local_services");
+  assert.equal(neuledge?.valueLabel, "CLI path");
+  assert.equal(jinaBaseUrl?.setupGroup, "local_services");
+  assert.equal(jinaBaseUrl?.valueLabel, "Base URL");
+  assert.equal(context7?.setupGroup, "cloud_providers");
+  assert.equal(jina?.setupGroup, "cloud_providers");
+  assert.doesNotMatch(PROVIDER_REGISTRY.map((p) => p.label).join("\n"), new RegExp("Hosted" + " optional", "i"));
+});
+
 // ─── getAllKeyStatuses ───────────────────────────────────────────────────────────
 
 test("getAllKeyStatuses shows unconfigured providers as not configured", () => {
@@ -237,6 +256,21 @@ test("getAllKeyStatuses redacts userinfo in stored base URLs", () => {
   assert.doesNotMatch(jina?.description ?? "", /reader-password/);
 });
 
+test("getAllKeyStatuses displays local CLI paths as paths and not masked API keys", () => {
+  const auth = makeAuth({
+    neuledge: {
+      type: "api_key",
+      key: "/usr/local/bin/neuledge",
+    },
+  });
+
+  const statuses = getAllKeyStatuses(auth);
+  const neuledge = statuses.find((s) => s.provider.id === "neuledge");
+  assert.equal(neuledge?.configured, true);
+  assert.equal(neuledge?.description, "CLI path (/usr/local/bin/neuledge)");
+  assert.doesNotMatch(neuledge?.description ?? "", /\*\*\*/);
+});
+
 // ─── formatKeyDashboard ─────────────────────────────────────────────────────────
 
 test("formatKeyDashboard includes header and category sections", () => {
@@ -244,11 +278,24 @@ test("formatKeyDashboard includes header and category sections", () => {
   const statuses = getAllKeyStatuses(auth);
   const output = formatKeyDashboard(statuses);
 
-  assert.ok(output.includes("GSD API Key Manager"));
-  assert.ok(output.includes("LLM Providers"));
-  assert.ok(output.includes("Search Providers"));
-  assert.ok(output.includes("Tool Keys"));
+  assert.ok(output.includes("GSD provider configuration manager"));
+  assert.ok(output.includes("Local services"));
+  assert.ok(output.includes("Cloud providers"));
   assert.ok(output.includes("Remote Integrations"));
+});
+
+test("formatKeyDashboard renders Local services before Cloud providers", () => {
+  const auth = makeAuth({
+    searxng: { type: "api_key", key: "https://search-user:reader-password@example.test/search" },
+    anthropic: { type: "api_key", key: "sk-ant-test" },
+  });
+  const output = formatKeyDashboard(getAllKeyStatuses(auth));
+
+  assert.ok(output.indexOf("Local services") >= 0);
+  assert.ok(output.indexOf("Cloud providers") >= 0);
+  assert.ok(output.indexOf("Local services") < output.indexOf("Cloud providers"));
+  assert.match(output, /https:\/\/\*\*\*:\*\*\*@example\.test\/search/);
+  assert.doesNotMatch(output, /reader-password/);
 });
 
 test("formatKeyDashboard shows configured counts", () => {
@@ -317,6 +364,39 @@ test("formatTestResults shows summary counts for mixed results", () => {
   assert.ok(output.includes("1 valid"));
   assert.ok(output.includes("1 invalid"));
   assert.ok(output.includes("1 skipped"));
+});
+
+test("testProviderKey shape-validates local service values without live calls", async () => {
+  const auth = makeAuth({
+    searxng: { type: "api_key", key: "http://localhost:8080" },
+    neuledge: { type: "api_key", key: "/usr/local/bin/neuledge" },
+  });
+
+  const searxng = findProvider("searxng");
+  const neuledge = findProvider("neuledge");
+  assert.ok(searxng);
+  assert.ok(neuledge);
+
+  const searxngResult = await testProviderKey(searxng, auth);
+  const neuledgeResult = await testProviderKey(neuledge, auth);
+
+  assert.equal(searxngResult.status, "skipped");
+  assert.equal(searxngResult.message, "Base URL shape valid; live local service check skipped");
+  assert.equal(neuledgeResult.status, "skipped");
+  assert.equal(neuledgeResult.message, "CLI path shape valid; live local service check skipped");
+  assert.doesNotMatch(`${searxngResult.message}\n${neuledgeResult.message}`, /no test endpoint configured/i);
+});
+
+test("testProviderKey rejects invalid local Base URL shape without live calls", async () => {
+  const auth = makeAuth({
+    "jina-base-url": { type: "api_key", key: "ftp://example.test/reader" },
+  });
+  const provider = findProvider("jina-base-url");
+  assert.ok(provider);
+
+  const result = await testProviderKey(provider, auth);
+  assert.equal(result.status, "invalid");
+  assert.equal(result.message, "Base URL must start with http:// or https://");
 });
 
 // ─── runKeyDoctor ───────────────────────────────────────────────────────────────
