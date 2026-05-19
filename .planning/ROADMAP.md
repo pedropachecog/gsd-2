@@ -18,7 +18,7 @@ The implementation order starts with policy and inventory, then replaces the mos
 - [x] **Phase 3: Local Search-And-Read** - Replace Brave LLM Context dependence with SearXNG plus page extraction and local budgeting. (completed 2026-05-18)
 - [x] **Phase 4: Neuledge Documentation Context** - Add Neuledge Context as the preferred local docs backend while keeping Context7 optional. (completed 2026-05-18)
 - [x] **Phase 5: Self-Hosted Page Extraction** - Support self-hosted Jina Reader and direct local extraction before hosted Jina/Ollama Cloud fetch. (completed 2026-05-18)
-- [ ] **Phase 6: Local-First Onboarding And Provider UX** - Rework setup, key manager, web onboarding, and status surfaces around local/self-hosted defaults.
+- [x] **Phase 6: Local-First Onboarding And Provider UX** - Rework setup, key manager, web onboarding, and status surfaces around local/self-hosted defaults. (completed 2026-05-19)
 - [ ] **Phase 7: Local-First Verification And Merge Discipline** - Add focused tests and fork-delta documentation that make upstream merges repeatable.
 
 ## Phase Details
@@ -123,7 +123,7 @@ Plans:
 Plans:
 - [x] 06-01: Update CLI onboarding and setup command catalog.
 - [x] 06-02: Update web onboarding state and presentation.
-- [ ] 06-03: Update welcome/key-manager/status surfaces and tests.
+- [x] 06-03: Update welcome/key-manager/status surfaces and tests.
 
 ### Phase 7: Local-First Verification And Merge Discipline
 **Goal**: Local-first behavior can be verified quickly after upstream merges.
@@ -153,5 +153,5 @@ Phase 1 starts the milestone. Phases 2, 4, and 5 can be planned independently af
 | 3. Local Search-And-Read | 3/3 | Complete   | 2026-05-18 |
 | 4. Neuledge Documentation Context | 3/3 | Complete   | 2026-05-18 |
 | 5. Self-Hosted Page Extraction | 3/3 | Complete   | 2026-05-18 |
-| 6. Local-First Onboarding And Provider UX | 2/3 | In Progress|  |
+| 6. Local-First Onboarding And Provider UX | 3/3 | Complete   | 2026-05-19 |
 | 7. Local-First Verification And Merge Discipline | 0/2 | Not started | - |

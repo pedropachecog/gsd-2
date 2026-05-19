@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
-stopped_at: Completed 06-02-PLAN.md
-last_updated: "2026-05-19T18:11:06.173Z"
+status: verifying
+stopped_at: Completed 06-03-PLAN.md
+last_updated: "2026-05-19T18:37:05.904Z"
 last_activity: 2026-05-19
 progress:
   total_phases: 7
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 17
-  completed_plans: 16
-  percent: 94
+  completed_plans: 17
+  percent: 86
 ---
 
 # Project State
@@ -27,10 +27,10 @@ See: .planning/PROJECT.md (updated 2026-05-12)
 
 Phase: 06 (local-first-onboarding-and-provider-ux) — EXECUTING
 Plan: 3 of 3
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-05-19
 
-Progress: [█████████░] 94%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -60,6 +60,7 @@ Progress: [█████████░] 94%
 | Phase 05 P03 | 7min | 3 tasks | 4 files |
 | Phase 06 P01 | 10min | 3 tasks | 8 files |
 | Phase 06 P02 | 18min | 4 tasks | 8 files |
+| Phase 06 P03 | 22min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -85,6 +86,9 @@ Recent decisions affecting current work:
 - [Phase 06]: Reuse existing AuthStorage for local service values while labeling them as Base URL or CLI path in setup surfaces.
 - [Phase 06]: Local model setup is exposed through optional web onboarding metadata and saved via the existing custom-openai models.json path.
 - [Phase 06]: Web onboarding local service saves use save_service_config instead of hosted API-key validation.
+- [Phase 06]: Resource-extension files mirror small local service setup constants instead of importing src/local-first-setup.ts because the resources build root is src/resources.
+- [Phase 06]: Key-manager and provider doctor/status output treat local service values as service config, Base URL, or CLI path while hosted providers keep API-key or OAuth wording.
+- [Phase 06]: Welcome badges show local readiness first and cloud badges only for explicitly configured cloud provider values.
 
 ### Pending Todos
 
@@ -111,6 +115,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-05-19T18:11:06.133Z
-Stopped at: Completed 06-02-PLAN.md
+Last session: 2026-05-19T18:37:05.873Z
+Stopped at: Completed 06-03-PLAN.md
 Resume file: None
