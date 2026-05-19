@@ -1,8 +1,18 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { getEnvApiKey } from "../../packages/pi-ai/src/web-runtime-env-api-keys.ts";
 import type { OAuthAuthInfo, OAuthPrompt, OAuthProviderInterface } from "../../packages/pi-ai/dist/oauth.js";
-import { authFilePath } from "../app-paths.ts";
+import {
+  CLOUD_BOUNDARY_COPY,
+  CLOUD_PROVIDER_CONFIGS,
+  CLOUD_PROVIDERS_LABEL,
+  LOCAL_SERVICE_CONFIGS,
+  LOCAL_SERVICES_LABEL,
+  validateServiceConfigValue,
+} from "../local-first-setup.ts";
+import { agentDir, authFilePath } from "../app-paths.ts";
 import { createOnboardingAuthStorage, type OnboardingAuthStorage as AuthStorageInstance } from "./web-auth-storage.ts";
 
 type RequiredProviderCatalogEntry = {
@@ -53,6 +63,9 @@ export type OnboardingFlowStatus =
   | "cancelled";
 export type OnboardingLockReason = "required_setup" | "bridge_refresh_pending" | "bridge_refresh_failed";
 export type OnboardingBridgeAuthRefreshPhase = "idle" | "pending" | "succeeded" | "failed";
+export type OnboardingServiceGroupId = "local_services" | "cloud_providers";
+export type OnboardingServiceValueLabel = "Base URL" | "CLI path" | "API key";
+export type OnboardingServiceConfiguredVia = "auth_file" | "environment" | null;
 
 export interface OnboardingProviderState {
   id: string;
@@ -76,6 +89,26 @@ export interface OnboardingOptionalSectionState {
   skippable: true;
   configured: boolean;
   configuredItems: string[];
+}
+
+export interface OnboardingOptionalServiceConfigState {
+  id: string;
+  label: string;
+  group: OnboardingServiceGroupId;
+  valueLabel: OnboardingServiceValueLabel;
+  envVar?: string;
+  example?: string;
+  configured: boolean;
+  configuredVia: OnboardingServiceConfiguredVia;
+  status: "ready" | "skipped";
+  warning: string | null;
+}
+
+export interface OnboardingOptionalServiceGroupState {
+  id: OnboardingServiceGroupId;
+  label: "Local services" | "Cloud providers";
+  boundaryCopy: string | null;
+  providers: OnboardingOptionalServiceConfigState[];
 }
 
 export interface OnboardingValidationResult {
@@ -129,6 +162,7 @@ export interface OnboardingState {
     blocking: false;
     skippable: true;
     sections: OnboardingOptionalSectionState[];
+    serviceGroups: OnboardingOptionalServiceGroupState[];
   };
   lastValidation: OnboardingValidationResult | null;
   activeFlow: OnboardingProviderFlowState | null;
@@ -140,6 +174,18 @@ type ProviderFlowRuntime = {
   awaitingInput: ((value: string) => void) | null;
   abortController: AbortController;
 };
+
+type ModelsJsonConfig = {
+  providers?: Record<string, any>;
+};
+
+const LOCAL_MODEL_SERVICE_ID = "local-model";
+const LOCAL_MODEL_PROVIDER_ID = "custom-openai";
+const LOCAL_MODEL_DEFAULT_BASE_URL = "http://localhost:11434/v1";
+const LOCAL_MODEL_DEFAULT_MODEL_ID = "llama3.1:8b";
+const LOCAL_MODEL_PLACEHOLDER_KEY = "ollama";
+const LOCAL_SERVICE_ENV_VARS = ["SEARXNG_BASE_URL", "NEULEDGE_CONTEXT_BIN", "JINA_BASE_URL"] as const;
+const ONBOARDING_CLOUD_BOUNDARY_COPY: typeof CLOUD_BOUNDARY_COPY = "Cloud providers send requests to third-party services.";
 
 const REQUIRED_PROVIDER_CATALOG: RequiredProviderCatalogEntry[] = [
   { id: "anthropic", label: "Anthropic (Claude)", supportsApiKey: true, supportsOAuth: true, recommended: true },
@@ -204,6 +250,13 @@ function sanitizeMessage(message: unknown): string {
   return redactSensitiveText(raw).replace(/\s+/g, " ").trim();
 }
 
+class OnboardingServiceConfigError extends Error {
+  constructor(message: string) {
+    super(sanitizeMessage(message));
+    this.name = "OnboardingServiceConfigError";
+  }
+}
+
 function createIdleBridgeAuthRefreshState(): OnboardingBridgeAuthRefreshState {
   return {
     phase: "idle",
@@ -235,6 +288,10 @@ function hasStoredCredentialValue(authStorage: AuthStorageInstance, providerId: 
     if (credential.type === "oauth") return true;
     return typeof credential.key === "string" && credential.key.trim().length > 0;
   });
+}
+
+function hasEnvValue(env: NodeJS.ProcessEnv, envVar: string | undefined): boolean {
+  return typeof envVar === "string" && typeof env[envVar] === "string" && env[envVar]!.trim().length > 0;
 }
 
 function resolveCredentialSource(
@@ -480,6 +537,32 @@ export class OnboardingService {
     return await this.buildState();
   }
 
+  async saveServiceConfig(input: { id: string; value: string; modelId?: string; apiKey?: string }): Promise<OnboardingState> {
+    const serviceId = input.id.trim();
+    if (serviceId === LOCAL_MODEL_SERVICE_ID) {
+      await this.saveLocalModelConfig(input);
+      return await this.buildState();
+    }
+
+    const service = LOCAL_SERVICE_CONFIGS.find((entry) => entry.id === serviceId);
+    if (!service) {
+      throw new OnboardingServiceConfigError(`Unknown local service: ${serviceId}`);
+    }
+
+    const validation = validateServiceConfigValue(serviceId, input.value);
+    if (!validation.ok) {
+      throw new OnboardingServiceConfigError(validation.message);
+    }
+
+    const authStorage = await this.getAuthStorage();
+    authStorage.reload();
+    authStorage.set(serviceId, { type: "api_key", key: validation.value });
+    const env = this.deps.env ?? process.env;
+    env[service.env] = validation.value;
+    process.env[service.env] = validation.value;
+    return await this.buildState();
+  }
+
   async startProviderFlow(providerId: string): Promise<OnboardingState> {
     const authStorage = await this.getAuthStorage();
     authStorage.reload();
@@ -655,6 +738,149 @@ export class OnboardingService {
     });
   }
 
+  private buildServiceGroups(authStorage: AuthStorageInstance): OnboardingOptionalServiceGroupState[] {
+    const env = this.deps.env ?? process.env;
+    void LOCAL_SERVICE_ENV_VARS;
+    const localProviders: OnboardingOptionalServiceConfigState[] = [
+      this.buildLocalModelServiceState(authStorage),
+      ...LOCAL_SERVICE_CONFIGS.map((service) => {
+        const configuredVia = hasStoredCredentialValue(authStorage, service.id)
+          ? "auth_file"
+          : hasEnvValue(env, service.env)
+            ? "environment"
+            : null;
+        return {
+          id: service.id,
+          label: service.label,
+          group: "local_services" as const,
+          valueLabel: service.valueLabel as OnboardingServiceValueLabel,
+          envVar: service.env,
+          example: service.example,
+          configured: configuredVia !== null,
+          configuredVia,
+          status: configuredVia !== null ? "ready" : "skipped",
+          warning: null,
+        };
+      }),
+    ];
+
+    const cloudProviders: OnboardingOptionalServiceConfigState[] = CLOUD_PROVIDER_CONFIGS.map((provider) => {
+      const configuredVia = hasStoredCredentialValue(authStorage, provider.id)
+        ? "auth_file"
+        : hasEnvValue(env, provider.env)
+          ? "environment"
+          : null;
+      return {
+        id: provider.id,
+        label: provider.label,
+        group: "cloud_providers" as const,
+        valueLabel: provider.valueLabel as OnboardingServiceValueLabel,
+        envVar: provider.env,
+        configured: configuredVia !== null,
+        configuredVia,
+        status: configuredVia !== null ? "ready" : "skipped",
+        warning: null,
+      };
+    });
+
+    return [
+      {
+        id: "local_services",
+        label: LOCAL_SERVICES_LABEL,
+        boundaryCopy: null,
+        providers: localProviders,
+      },
+      {
+        id: "cloud_providers",
+        label: CLOUD_PROVIDERS_LABEL,
+        boundaryCopy: ONBOARDING_CLOUD_BOUNDARY_COPY,
+        providers: cloudProviders,
+      },
+    ];
+  }
+
+  private buildLocalModelServiceState(authStorage: AuthStorageInstance): OnboardingOptionalServiceConfigState {
+    const configuredVia = this.hasLocalModelConfig(authStorage) ? "auth_file" : null;
+    return {
+      id: LOCAL_MODEL_SERVICE_ID,
+      label: "Local/OpenAI-compatible model",
+      group: "local_services",
+      valueLabel: "Base URL",
+      example: LOCAL_MODEL_DEFAULT_BASE_URL,
+      configured: configuredVia !== null,
+      configuredVia,
+      status: configuredVia !== null ? "ready" : "skipped",
+      warning: null,
+    };
+  }
+
+  private hasLocalModelConfig(authStorage: AuthStorageInstance): boolean {
+    if (hasStoredCredentialValue(authStorage, LOCAL_MODEL_PROVIDER_ID)) {
+      return true;
+    }
+    const config = this.readModelsJson();
+    const provider = config.providers?.[LOCAL_MODEL_PROVIDER_ID];
+    return Boolean(provider && typeof provider.baseUrl === "string" && provider.baseUrl.trim().length > 0);
+  }
+
+  private readModelsJson(): ModelsJsonConfig {
+    const modelsJsonPath = join(agentDir, "models.json");
+    if (!existsSync(modelsJsonPath)) {
+      return { providers: {} };
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(modelsJsonPath, "utf-8")) as ModelsJsonConfig;
+      if (!parsed.providers) parsed.providers = {};
+      return parsed;
+    } catch {
+      return { providers: {} };
+    }
+  }
+
+  private writeModelsJson(config: ModelsJsonConfig): void {
+    const modelsJsonPath = join(agentDir, "models.json");
+    const parent = dirname(modelsJsonPath);
+    if (!existsSync(parent)) {
+      mkdirSync(parent, { recursive: true });
+    }
+    writeFileSync(modelsJsonPath, JSON.stringify(config, null, 2), "utf-8");
+  }
+
+  private async saveLocalModelConfig(input: { value: string; modelId?: string; apiKey?: string }): Promise<void> {
+    const trimmedValue = input.value.trim();
+    const valueValidation = validateServiceConfigValue("searxng", trimmedValue);
+    if (!valueValidation.ok) {
+      throw new OnboardingServiceConfigError(valueValidation.message);
+    }
+    const modelId = input.modelId?.trim() || LOCAL_MODEL_DEFAULT_MODEL_ID;
+    const apiKey = input.apiKey?.trim() || LOCAL_MODEL_PLACEHOLDER_KEY;
+    const authStorage = await this.getAuthStorage();
+    authStorage.reload();
+    authStorage.set(LOCAL_MODEL_PROVIDER_ID, { type: "api_key", key: apiKey });
+    const config = this.readModelsJson();
+    config.providers ??= {};
+    config.providers[LOCAL_MODEL_PROVIDER_ID] = {
+      baseUrl: valueValidation.value,
+      apiKey: "env:CUSTOM_OPENAI_API_KEY",
+      api: "openai-completions",
+      models: [
+        {
+          id: modelId,
+          name: modelId,
+          reasoning: false,
+          input: ["text"],
+          contextWindow: 128000,
+          maxTokens: 16384,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        },
+      ],
+    };
+    this.writeModelsJson(config);
+    const env = this.deps.env ?? process.env;
+    env.CUSTOM_OPENAI_API_KEY = apiKey;
+    process.env.CUSTOM_OPENAI_API_KEY = apiKey;
+  }
+
   private buildProviderState(
     authStorage: AuthStorageInstance,
     getEnvApiKeyFn: GetEnvApiKeyFn,
@@ -689,6 +915,7 @@ export class OnboardingService {
     const providers = this.buildProviderState(authStorage, getEnvApiKeyFn);
     const satisfiedByProvider = providers.find((provider) => provider.configured) ?? null;
     const optionalSections = this.buildOptionalSectionState(authStorage);
+    const serviceGroups = this.buildServiceGroups(authStorage);
     const lockReason = resolveOnboardingLockReason(Boolean(satisfiedByProvider), this.bridgeAuthRefresh);
 
     return {
@@ -711,6 +938,7 @@ export class OnboardingService {
         blocking: false,
         skippable: true,
         sections: optionalSections,
+        serviceGroups,
       },
       lastValidation: this.lastValidation ? { ...this.lastValidation } : null,
       activeFlow: this.activeFlow ? structuredClone(this.activeFlow.state) : null,
