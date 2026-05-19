@@ -22,8 +22,8 @@ const TOP_LEVEL_SUBCOMMANDS = [
   { cmd: "cleanup", desc: "Remove merged branches or snapshots" },
   { cmd: "mode", desc: "Switch workflow mode (solo/team)" },
   { cmd: "prefs", desc: "Manage preferences" },
-  { cmd: "config", desc: "Set API keys for external tools" },
-  { cmd: "keys", desc: "API key manager" },
+  { cmd: "config", desc: "Configure providers and services" },
+  { cmd: "keys", desc: "Manage provider configuration" },
   { cmd: "hooks", desc: "Show configured hooks" },
   { cmd: "run-hook", desc: "Manually trigger a specific hook" },
   { cmd: "skill-health", desc: "Skill lifecycle dashboard" },
@@ -108,7 +108,7 @@ function getGsdArgumentCompletions(prefix: string) {
       { cmd: "llm", desc: "Configure LLM provider settings" },
       { cmd: "search", desc: "Configure web search provider" },
       { cmd: "remote", desc: "Configure remote integrations" },
-      { cmd: "keys", desc: "Manage API keys" },
+      { cmd: "keys", desc: "Manage provider configuration" },
       { cmd: "prefs", desc: "Configure global preferences" },
     ], "setup");
   }

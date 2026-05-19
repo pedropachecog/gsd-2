@@ -48,8 +48,8 @@ export function showHelp(ctx: ExtensionCommandContext): void {
     "  /gsd mode           Set workflow mode (solo/team)  [global|project]",
     "  /gsd prefs          Manage preferences  [global|project|status|wizard|setup|import-claude]",
     "  /gsd cmux           Manage cmux integration  [status|on|off|notifications|sidebar|splits|browser]",
-    "  /gsd config         Set API keys for external tools",
-    "  /gsd keys           API key manager  [list|add|remove|test|rotate|doctor]",
+    "  /gsd config         Configure providers and services",
+    "  /gsd keys           Manage provider configuration  [list|add|remove|test|rotate|doctor]",
     "  /gsd hooks          Show post-unit hook configuration",
     "  /gsd extensions     Manage extensions  [list|enable|disable|info]",
     "  /gsd fast           Toggle OpenAI service tier  [on|off|flex|status]",
@@ -165,7 +165,7 @@ export async function handleSetup(args: string, ctx: ExtensionCommandContext): P
     "  /gsd setup llm     — LLM authentication\n" +
     "  /gsd setup search  — Web search provider\n" +
     "  /gsd setup remote  — Remote questions (Discord/Slack/Telegram)\n" +
-    "  /gsd setup keys    — Tool API keys\n" +
+    "  /gsd setup keys    — Manage provider configuration\n" +
     "  /gsd setup prefs   — Global preferences wizard",
     "info",
   );
