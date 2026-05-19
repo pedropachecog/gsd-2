@@ -1,7 +1,8 @@
 ---
 phase: 06
 slug: local-first-onboarding-and-provider-ux
-status: draft
+status: approved
+reviewed_at: 2026-05-19T16:32:48Z
 shadcn_initialized: true
 preset: "web/components.json: new-york, neutral base, Tailwind CSS variables, Radix, lucide"
 created: 2026-05-19
@@ -123,6 +124,8 @@ Do not use `Hosted optional`. Do not label SearXNG, Neuledge, or self-hosted Jin
 
 Preserve the current full-screen wizard shell, centered max-width content, header step indicator, and motion transition pattern. The optional/extras step becomes the active setup surface for local services and cloud providers; label it `Services` in the step indicator if the implementation touches the step labels.
 
+Primary visual anchor: the `Local services` group and its service rows. `Cloud providers` remains visually secondary below the boundary sentence.
+
 Group order is fixed:
 
 1. `Local services`
@@ -196,4 +199,4 @@ All service examples, URLs, and paths must wrap on mobile. No text may overflow 
 - [ ] Dimension 5 Spacing: PASS
 - [ ] Dimension 6 Registry Safety: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-05-19
