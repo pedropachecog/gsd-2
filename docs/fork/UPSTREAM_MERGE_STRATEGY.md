@@ -177,4 +177,4 @@ Live-provider checks such as `npm run test:live` and `npm run test:live-regressi
 
 ## Deferred Automation
 
-Formal automated merge-gate enforcement is deferred. Phase 1 intentionally provides a checklist, inventory, and verification command pattern rather than a new gate. Revisit automation after Phases 2 through 6 have produced real provider-selection, docs-backend, page-extraction, and onboarding test evidence.
+Formal automated merge-gate enforcement remains deferred after Phase 7. The current merge discipline is this documented checklist plus the focused local-first verification command above. Revisit automation only when a future phase introduces new provider-selection surfaces, recurring missed verification, or a CI-ready gate plan that can run without live hosted credentials.
