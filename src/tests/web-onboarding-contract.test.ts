@@ -48,6 +48,10 @@ const ONBOARDING_ENV_KEYS = [
   "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
   "AWS_CONTAINER_CREDENTIALS_FULL_URI",
   "AWS_WEB_IDENTITY_TOKEN_FILE",
+  "SEARXNG_BASE_URL",
+  "NEULEDGE_CONTEXT_BIN",
+  "JINA_BASE_URL",
+  "CUSTOM_OPENAI_API_KEY",
 ] as const;
 
 const ORIGINAL_ONBOARDING_ENV = Object.fromEntries(
@@ -325,6 +329,21 @@ test("boot and onboarding routes expose locked required state plus explicitly sk
     assert.equal(bootPayload.onboarding.required.satisfiedBy, null);
     assert.equal(bootPayload.onboarding.optional.skippable, true);
     assert.ok(bootPayload.onboarding.optional.sections.every((section: any) => section.blocking === false));
+    assert.equal(bootPayload.onboarding.optional.serviceGroups[0].label, "Local services");
+    assert.equal(bootPayload.onboarding.optional.serviceGroups[1].label, "Cloud providers");
+    assert.equal(bootPayload.onboarding.optional.serviceGroups[1].boundaryCopy, "Cloud providers send requests to third-party services.");
+
+    const localServiceIds = bootPayload.onboarding.optional.serviceGroups[0].providers.map((provider: any) => provider.id);
+    assert.deepEqual(localServiceIds, ["local-model", "searxng", "neuledge", "jina-base-url"]);
+    const valueLabels = Object.fromEntries(
+      bootPayload.onboarding.optional.serviceGroups
+        .flatMap((group: any) => group.providers)
+        .map((provider: any) => [provider.id, provider.valueLabel]),
+    );
+    assert.equal(valueLabels.searxng, "Base URL");
+    assert.equal(valueLabels["jina-base-url"], "Base URL");
+    assert.equal(valueLabels.neuledge, "CLI path");
+    assert.equal(valueLabels.anthropic, "API key");
 
     const providerIds = bootPayload.onboarding.required.providers.map((provider: any) => provider.id);
     assert.deepEqual(providerIds, [
@@ -349,6 +368,112 @@ test("boot and onboarding routes expose locked required state plus explicitly sk
     const onboardingPayload = (await onboardingResponse.json()) as any;
     assert.equal(onboardingPayload.onboarding.locked, true);
     assert.equal(onboardingPayload.onboarding.optional.skippable, true);
+    assert.equal(onboardingPayload.onboarding.optional.serviceGroups[0].label, "Local services");
+    assert.equal(onboardingPayload.onboarding.optional.serviceGroups[1].label, "Cloud providers");
+  } finally {
+    onboarding.resetOnboardingServiceForTests();
+    await bridge.resetBridgeServiceForTests();
+    restoreOnboardingEnv();
+    fixture.cleanup();
+  }
+});
+
+test("save_service_config persists local services, updates env, and keeps required auth lock unchanged", async () => {
+  const fixture = makeWorkspaceFixture();
+  clearOnboardingEnv();
+  const authStorage = AuthStorage.inMemory({});
+  configureBridgeFixture(fixture, "sess-local-service-config");
+  onboarding.configureOnboardingServiceForTests({ authStorage, getEnvApiKey: noEnvApiKey });
+
+  try {
+    const searxngResponse = await onboardingRoute.POST(
+      projectRequest(fixture.projectCwd, "/api/onboarding", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save_service_config",
+          serviceId: "searxng",
+          value: "http://localhost:8080",
+        }),
+      }),
+    );
+    assert.equal(searxngResponse.status, 200);
+    const searxngPayload = (await searxngResponse.json()) as any;
+    assert.equal(process.env.SEARXNG_BASE_URL, "http://localhost:8080");
+    assert.equal(authStorage.getCredentialsForProvider("searxng")[0]?.key, "http://localhost:8080");
+    assert.equal(searxngPayload.onboarding.locked, true);
+    assert.equal(searxngPayload.onboarding.lockReason, "required_setup");
+    assert.equal(searxngPayload.onboarding.optional.serviceGroups[0].providers.find((provider: any) => provider.id === "searxng").status, "ready");
+
+    const jinaResponse = await onboardingRoute.POST(
+      projectRequest(fixture.projectCwd, "/api/onboarding", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save_service_config",
+          serviceId: "jina-base-url",
+          value: "http://127.0.0.1:3000",
+        }),
+      }),
+    );
+    assert.equal(jinaResponse.status, 200);
+    assert.equal(process.env.JINA_BASE_URL, "http://127.0.0.1:3000");
+    assert.equal(authStorage.getCredentialsForProvider("jina-base-url")[0]?.key, "http://127.0.0.1:3000");
+
+    const neuledgeResponse = await onboardingRoute.POST(
+      projectRequest(fixture.projectCwd, "/api/onboarding", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save_service_config",
+          serviceId: "neuledge",
+          value: "/usr/local/bin/neuledge",
+        }),
+      }),
+    );
+    assert.equal(neuledgeResponse.status, 200);
+    assert.equal(process.env.NEULEDGE_CONTEXT_BIN, "/usr/local/bin/neuledge");
+    assert.equal(authStorage.getCredentialsForProvider("neuledge")[0]?.key, "/usr/local/bin/neuledge");
+
+    const windowsPathResponse = await onboardingRoute.POST(
+      projectRequest(fixture.projectCwd, "/api/onboarding", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save_service_config",
+          serviceId: "neuledge",
+          value: "C:\\Users\\Pedro\\bin\\neuledge.exe",
+        }),
+      }),
+    );
+    assert.equal(windowsPathResponse.status, 200);
+    assert.equal(process.env.NEULEDGE_CONTEXT_BIN, "C:\\Users\\Pedro\\bin\\neuledge.exe");
+  } finally {
+    onboarding.resetOnboardingServiceForTests();
+    await bridge.resetBridgeServiceForTests();
+    restoreOnboardingEnv();
+    fixture.cleanup();
+  }
+});
+
+test("save_service_config rejects unknown services with a sanitized client error", async () => {
+  const fixture = makeWorkspaceFixture();
+  clearOnboardingEnv();
+  const authStorage = AuthStorage.inMemory({});
+  configureBridgeFixture(fixture, "sess-local-service-unknown");
+  onboarding.configureOnboardingServiceForTests({ authStorage, getEnvApiKey: noEnvApiKey });
+
+  try {
+    const response = await onboardingRoute.POST(
+      projectRequest(fixture.projectCwd, "/api/onboarding", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save_service_config",
+          serviceId: "unknown-local-service",
+          value: "http://localhost:8080",
+        }),
+      }),
+    );
+    assert.equal(response.status, 422);
+    const payload = (await response.json()) as any;
+    assert.match(payload.error, /Unknown local service/);
+    assert.equal(payload.onboarding.locked, true);
   } finally {
     onboarding.resetOnboardingServiceForTests();
     await bridge.resetBridgeServiceForTests();

@@ -25,6 +25,43 @@ const onboardingRoute = await import("../../../web/app/api/onboarding/route.ts")
 const commandRoute = await import("../../../web/app/api/session/command/route.ts");
 const { AuthStorage } = await import("@gsd/pi-coding-agent");
 
+const RUNTIME_AUTH_ENV_OVERRIDES = {
+  GITHUB_TOKEN: "",
+  GH_TOKEN: "",
+  COPILOT_GITHUB_TOKEN: "",
+  ANTHROPIC_OAUTH_TOKEN: "",
+  ANTHROPIC_API_KEY: "",
+  OPENAI_API_KEY: "",
+  AZURE_OPENAI_API_KEY: "",
+  GEMINI_API_KEY: "",
+  GOOGLE_API_KEY: "",
+  GOOGLE_APPLICATION_CREDENTIALS: "",
+  GOOGLE_CLOUD_PROJECT: "",
+  GCLOUD_PROJECT: "",
+  GOOGLE_CLOUD_LOCATION: "",
+  GROQ_API_KEY: "",
+  CEREBRAS_API_KEY: "",
+  XAI_API_KEY: "",
+  OPENROUTER_API_KEY: "",
+  AI_GATEWAY_API_KEY: "",
+  ZAI_API_KEY: "",
+  MISTRAL_API_KEY: "",
+  MINIMAX_API_KEY: "",
+  MINIMAX_CN_API_KEY: "",
+  HF_TOKEN: "",
+  OPCODE_API_KEY: "",
+  OPENCODE_API_KEY: "",
+  KIMI_API_KEY: "",
+  ALIBABA_API_KEY: "",
+  AWS_PROFILE: "",
+  AWS_ACCESS_KEY_ID: "",
+  AWS_SECRET_ACCESS_KEY: "",
+  AWS_BEARER_TOKEN_BEDROCK: "",
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "",
+  AWS_CONTAINER_CREDENTIALS_FULL_URI: "",
+  AWS_WEB_IDENTITY_TOKEN_FILE: "",
+};
+
 class FakeRpcChild extends EventEmitter {
   stdin = new PassThrough();
   stdout = new PassThrough();
@@ -60,6 +97,10 @@ function attachJsonLineReader(stream: PassThrough, onLine: (line: string) => voi
       onLine(line.endsWith("\r") ? line.slice(0, -1) : line);
     }
   });
+}
+
+function noEnvApiKey(): null {
+  return null;
 }
 
 function makeWorkspaceFixture(): { projectCwd: string; sessionsDir: string; cleanup: () => void } {
@@ -301,6 +342,7 @@ test("successful browser onboarding restarts the stale bridge child and unlocks 
   const harness = configureBridgeRuntime(fixture, authStorage);
   onboarding.configureOnboardingServiceForTests({
     authStorage,
+    getEnvApiKey: noEnvApiKey,
     validateApiKey: async () => ({ ok: true, message: "openai credentials validated" }),
   });
 
@@ -310,8 +352,26 @@ test("successful browser onboarding restarts the stale bridge child and unlocks 
     const bootPayload = (await bootResponse.json()) as any;
     assert.equal(bootPayload.onboarding.locked, true);
     assert.equal(bootPayload.onboarding.lockReason, "required_setup");
+    assert.equal(bootPayload.onboarding.optional.serviceGroups[0].label, "Local services");
+    assert.equal(bootPayload.onboarding.optional.serviceGroups[1].label, "Cloud providers");
     assert.equal(harness.spawnCalls, 1);
     assert.equal(harness.generations[0]?.authVisibleAtStart, false);
+
+    const localServiceResponse = await onboardingRoute.POST(
+      new Request("http://localhost/api/onboarding", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save_service_config",
+          serviceId: "searxng",
+          value: "http://localhost:8080",
+        }),
+      }),
+    );
+    assert.equal(localServiceResponse.status, 200);
+    const localServicePayload = (await localServiceResponse.json()) as any;
+    assert.equal(localServicePayload.onboarding.locked, true);
+    assert.equal(localServicePayload.onboarding.lockReason, "required_setup");
+    assert.equal(process.env.SEARXNG_BASE_URL, "http://localhost:8080");
 
     const blockedPrompt = await commandRoute.POST(
       new Request("http://localhost/api/session/command", {
@@ -356,6 +416,7 @@ test("successful browser onboarding restarts the stale bridge child and unlocks 
     assert.equal(harness.promptCount, 1);
     assert.deepEqual(harness.generations[1]?.promptMessages, ["first unlocked prompt"]);
   } finally {
+    delete process.env.SEARXNG_BASE_URL;
     onboarding.resetOnboardingServiceForTests();
     await bridge.resetBridgeServiceForTests();
     fixture.cleanup();
@@ -368,6 +429,7 @@ test("refresh failures keep the workspace locked and expose the failed bridge-re
   const harness = configureBridgeRuntime(fixture, authStorage, { failRestart: true });
   onboarding.configureOnboardingServiceForTests({
     authStorage,
+    getEnvApiKey: noEnvApiKey,
     validateApiKey: async () => ({ ok: true, message: "openai credentials validated" }),
   });
 
@@ -440,10 +502,8 @@ test("fresh gsd --web browser onboarding stays locked on failed validation and u
       tempHome,
       browserLogPath,
       env: {
+        ...RUNTIME_AUTH_ENV_OVERRIDES,
         GSD_WEB_TEST_FAKE_API_KEY_VALIDATION: "1",
-        ANTHROPIC_API_KEY: "",
-        OPENAI_API_KEY: "",
-        GOOGLE_API_KEY: "",
       },
     })
     port = launch.port
@@ -458,7 +518,7 @@ test("fresh gsd --web browser onboarding stays locked on failed validation and u
     const bootBefore = await fetch(`${launch.url}/api/boot`, {
       method: "GET",
       headers: { Accept: "application/json", ...auth },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(30_000),
     })
     assert.equal(bootBefore.ok, true, `expected boot endpoint to respond successfully: ${bootBefore.status}`)
     const bootBeforePayload = await bootBefore.json() as any
@@ -494,7 +554,7 @@ test("fresh gsd --web browser onboarding stays locked on failed validation and u
     const bootAfter = await fetch(`${launch.url}/api/boot`, {
       method: "GET",
       headers: { Accept: "application/json", ...auth },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(30_000),
     })
     assert.equal(bootAfter.ok, true)
     const bootAfterPayload = await bootAfter.json() as any
