@@ -80,6 +80,16 @@ Every implementation phase that changes a local-first surface must update one of
 
 Active `.planning` files should link to authoritative fork docs. They should not duplicate full inventory rows or archived invalid roadmap content.
 
+## Security And Inventory Boundaries
+
+`docs/fork/CLOUD_DEPENDENCY_INVENTORY.md` is the hosted/local dependency classification inventory. This document references that classification inventory but remains the single authoritative fork-delta inventory and merge-discipline checklist.
+
+Default local-first verification performs no live hosted calls and does not require live local services; hosted providers are reached only through explicit hosted choices or intentional live-provider escalation, never through default post-merge checks.
+
+Private/internal URL no-silent-hosted-fallback behavior is covered by focused tests in `src/tests/fetch-page-provider.test.ts`, `src/tests/llm-context-searxng.test.ts`, and `src/tests/url-utils.test.ts`; those checks prove blocked URLs fail before hosted, self-hosted, Ollama Cloud, or direct extraction providers receive the request.
+
+Do not include credential examples in this document. Use environment variable names, source paths, and test file names only. Before staging documentation changes, run `git status --short`, stage only explicit phase-owned paths, and inspect `git diff --cached --name-only`.
+
 ## Merge Verification Commands
 
 Use focused verification first, then broaden only when the touched surface justifies it. Start with dirty-worktree and documentation sanity checks:
