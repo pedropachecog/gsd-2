@@ -9,6 +9,7 @@
 import os from 'node:os'
 import chalk from 'chalk'
 import { GSD_LOGO } from './logo.js'
+import { CLOUD_PROVIDER_CONFIGS, LOCAL_SERVICE_CONFIGS } from './local-first-setup.js'
 
 export interface WelcomeScreenOptions {
   version: string
@@ -64,11 +65,21 @@ export function printWelcomeScreen(opts: WelcomeScreenOptions): void {
   const titleRow   = titleLeft + ' '.repeat(Math.max(1, titleFill)) + titleRight
 
   const toolParts: string[] = []
-  if (process.env.BRAVE_API_KEY)      toolParts.push('Brave ✓')
-  if (process.env.BRAVE_ANSWERS_KEY)  toolParts.push('Answers ✓')
-  if (process.env.JINA_API_KEY)       toolParts.push('Jina ✓')
-  if (process.env.TAVILY_API_KEY)     toolParts.push('Tavily ✓')
-  if (process.env.CONTEXT7_API_KEY)   toolParts.push('Context7 ✓')
+  for (const service of LOCAL_SERVICE_CONFIGS) {
+    if (process.env[service.env] && service.readinessLabel) toolParts.push(service.readinessLabel)
+  }
+
+  const cloudBadges: Record<string, string> = {
+    brave: 'Brave cloud',
+    tavily: 'Tavily cloud',
+    context7: 'Context7 cloud',
+    jina: 'Jina cloud',
+    'ollama-cloud': 'Ollama Cloud fallback',
+  }
+  for (const providerConfig of CLOUD_PROVIDER_CONFIGS) {
+    const label = cloudBadges[providerConfig.id]
+    if (label && process.env[providerConfig.env]) toolParts.push(label)
+  }
 
   // Tools left, hint right-aligned on the same row
   const toolsLeft  = toolParts.length > 0 ? chalk.dim('  ' + toolParts.join('  ·  ')) : ''

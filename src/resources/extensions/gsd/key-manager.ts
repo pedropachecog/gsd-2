@@ -17,13 +17,6 @@ import { existsSync, statSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { getErrorMessage } from "./error-utils.js";
-import {
-  CLOUD_PROVIDERS_LABEL,
-  LOCAL_SERVICE_CONFIGS,
-  LOCAL_SERVICES_LABEL,
-  validateServiceConfigValue,
-} from "../../../local-first-setup.js";
-
 // ─── Provider Registry ─────────────────────────────────────────────────────────
 
 export type ProviderCategory = "llm" | "tool" | "search" | "remote";
@@ -49,6 +42,31 @@ const REMOVE_SERVICE_CONFIG_CONFIRMATION = "Remove service config: Remove this s
 const REMOVE_CLOUD_PROVIDER_KEY_CONFIRMATION = "Remove cloud provider key: Remove this API key? Requests to that provider will stop until you add it again.";
 void REMOVE_SERVICE_CONFIG_CONFIRMATION;
 void REMOVE_CLOUD_PROVIDER_KEY_CONFIRMATION;
+const LOCAL_SERVICES_LABEL = "Local services";
+const CLOUD_PROVIDERS_LABEL = "Cloud providers";
+const LOCAL_SERVICE_CONFIGS = [
+  { id: "searxng", env: "SEARXNG_BASE_URL", label: "SearXNG", valueLabel: "Base URL" },
+  { id: "neuledge", env: "NEULEDGE_CONTEXT_BIN", label: "Neuledge Context", valueLabel: "CLI path" },
+  { id: "jina-base-url", env: "JINA_BASE_URL", label: "Jina Reader self-hosted", valueLabel: "Base URL" },
+] as const;
+
+function validateLocalServiceValue(
+  provider: ProviderInfo,
+  value: string,
+): { ok: true } | { ok: false; message: string } {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: false, message: `${getProviderValueLabel(provider)} is required` };
+  if (provider.valueLabel !== "Base URL") return { ok: true };
+  try {
+    const parsed = new URL(trimmed.replace(/\/+$/, ""));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, message: "Base URL must start with http:// or https://" };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, message: "Base URL must be a valid URL" };
+  }
+}
 
 export const PROVIDER_REGISTRY: ProviderInfo[] = [
   // LLM Providers
@@ -590,7 +608,7 @@ export async function testProviderKey(
   }
 
   if (provider.setupGroup === "local_services" && provider.valueLabel) {
-    const validation = validateServiceConfigValue(provider.id, savedValue);
+    const validation = validateLocalServiceValue(provider, savedValue);
     if (!validation.ok) {
       return { provider, status: "invalid", message: validation.message };
     }

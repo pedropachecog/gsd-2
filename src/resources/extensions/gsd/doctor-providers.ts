@@ -18,6 +18,10 @@ import { getEnvApiKey } from "@gsd/pi-ai";
 import { loadEffectiveGSDPreferences } from "./preferences.js";
 import { getAuthPath, PROVIDER_REGISTRY, type ProviderCategory } from "./key-manager.js";
 
+const LOCAL_SERVICES_LABEL = "Local services";
+const CLOUD_PROVIDERS_LABEL = "Cloud providers";
+const LOCAL_SERVICE_IDS = new Set(["searxng", "neuledge", "jina-base-url"]);
+
 // ── Types ──────────────────────────────────────────────────────────────────────
 
 export type ProviderCheckStatus = "ok" | "warning" | "error" | "unconfigured";
@@ -35,6 +39,8 @@ export interface ProviderCheckResult {
   detail?: string;
   /** True if this provider is actively required by preferences */
   required: boolean;
+  /** Provider source boundary shown in local-first reports */
+  sourceLabel?: "local/self-hosted" | "direct local" | "cloud provider" | "explicit cloud fallback";
 }
 
 // ── Model → Provider ID mapping ───────────────────────────────────────────────
@@ -302,26 +308,20 @@ function checkRemoteQuestionsProvider(): ProviderCheckResult | null {
 }
 
 function checkOptionalProviders(): ProviderCheckResult[] {
-  const optional = ["brave", "tavily", "searxng", "jina", "context7"] as const;
+  const optional = ["searxng", "neuledge", "jina-base-url", "brave", "tavily", "context7", "jina", "ollama-cloud"] as const;
   const results: ProviderCheckResult[] = [];
-
-  // Determine which search providers are configured so we can suppress
-  // "not configured" noise for alternative search providers when at least
-  // one is already active (e.g. don't warn about missing BRAVE_API_KEY
-  // when Tavily is configured).
-  const searchProviderIds = ["brave", "tavily", "searxng"] as const;
-  const hasAnySearchProvider = searchProviderIds.some(id => resolveKey(id).found);
 
   for (const providerId of optional) {
     const info = PROVIDER_REGISTRY.find(p => p.id === providerId);
     if (!info) continue;
 
     const lookup = resolveKey(providerId);
-
-    // Skip unconfigured search providers when another search provider is active
-    if (!lookup.found && hasAnySearchProvider && info.category === "search") {
-      continue;
-    }
+    const isLocalService = LOCAL_SERVICE_IDS.has(providerId);
+    const sourceLabel = isLocalService
+      ? "local/self-hosted"
+      : providerId === "ollama-cloud"
+        ? "explicit cloud fallback"
+        : "cloud provider";
 
     results.push({
       name: providerId,
@@ -329,10 +329,19 @@ function checkOptionalProviders(): ProviderCheckResult[] {
       category: info.category as ProviderCategory,
       status: lookup.found ? "ok" : "unconfigured",
       message: lookup.found
-        ? `${info.label} — key present (${lookup.source})`
-        : `${info.label} — not configured (optional)`,
-      detail: !lookup.found && info.envVar ? `Set ${info.envVar} to enable` : undefined,
+        ? isLocalService
+          ? `${info.label} — configured (${sourceLabel}, ${lookup.source})`
+          : `${info.label} — API key present (${sourceLabel}, ${lookup.source})`
+        : isLocalService
+          ? `${info.label} — unconfigured ${sourceLabel} service hint`
+          : `${info.label} — unconfigured ${sourceLabel}`,
+      detail: !lookup.found && info.envVar
+        ? isLocalService
+          ? `Set ${info.envVar} to enable this local service`
+          : `Set ${info.envVar} to enable this cloud provider`
+        : undefined,
       required: false,
+      sourceLabel,
     });
   }
 
@@ -366,20 +375,16 @@ export function formatProviderReport(results: ProviderCheckResult[]): string {
 
   const lines: string[] = [];
 
-  const groups: Record<string, ProviderCheckResult[]> = {};
-  for (const r of results) {
-    (groups[r.category] ??= []).push(r);
-  }
+  const reportGroups: { label: string; items: ProviderCheckResult[] }[] = [
+    { label: LOCAL_SERVICES_LABEL, items: results.filter(r => r.sourceLabel === "local/self-hosted" || r.sourceLabel === "direct local") },
+    { label: CLOUD_PROVIDERS_LABEL, items: results.filter(r => r.sourceLabel === "cloud provider" || r.sourceLabel === "explicit cloud fallback") },
+    { label: "LLM Providers", items: results.filter(r => r.category === "llm" && !r.sourceLabel) },
+    { label: "Notifications", items: results.filter(r => r.category === "remote" && !r.sourceLabel) },
+  ];
 
-  const categoryLabels: Record<string, string> = {
-    llm: "LLM Providers",
-    remote: "Notifications",
-    search: "Search",
-    tool: "Tools",
-  };
-
-  for (const [cat, items] of Object.entries(groups)) {
-    lines.push(`${categoryLabels[cat] ?? cat}:`);
+  for (const { label, items } of reportGroups) {
+    if (items.length === 0) continue;
+    lines.push(`${label}:`);
     for (const item of items) {
       const icon = item.status === "ok" ? "✓"
         : item.status === "warning" ? "⚠"

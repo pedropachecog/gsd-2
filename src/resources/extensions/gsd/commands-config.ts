@@ -10,13 +10,34 @@ import type { ExtensionCommandContext } from "@gsd/pi-coding-agent";
 import { AuthStorage } from "@gsd/pi-coding-agent";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
-import {
-  CLOUD_BOUNDARY_COPY,
-  CLOUD_PROVIDERS_LABEL,
-  LOCAL_SERVICES_LABEL,
-  LOCAL_SERVICE_CONFIGS,
-  validateServiceConfigValue,
-} from "../../../local-first-setup.js";
+
+const LOCAL_SERVICES_LABEL = "Local services";
+const CLOUD_PROVIDERS_LABEL = "Cloud providers";
+const CLOUD_BOUNDARY_COPY = "Cloud providers send requests to third-party services.";
+type ToolConfigGroup = "Local services" | "Cloud providers";
+const LOCAL_SERVICE_CONFIGS = [
+  {
+    id: "searxng",
+    env: "SEARXNG_BASE_URL",
+    label: "SearXNG",
+    valueLabel: "Base URL",
+    example: "SEARXNG_BASE_URL=http://localhost:8080",
+  },
+  {
+    id: "neuledge",
+    env: "NEULEDGE_CONTEXT_BIN",
+    label: "Neuledge Context",
+    valueLabel: "CLI path",
+    example: "NEULEDGE_CONTEXT_BIN=/usr/local/bin/neuledge",
+  },
+  {
+    id: "jina-base-url",
+    env: "JINA_BASE_URL",
+    label: "Jina Reader self-hosted",
+    valueLabel: "Base URL",
+    example: "JINA_BASE_URL=http://127.0.0.1:3000",
+  },
+] as const;
 
 type ToolKeyConfig = {
   readonly id: string;
@@ -24,8 +45,31 @@ type ToolKeyConfig = {
   readonly label: string;
   readonly hint: string;
   readonly inputLabel?: string;
-  readonly group: typeof LOCAL_SERVICES_LABEL | typeof CLOUD_PROVIDERS_LABEL;
+  readonly group: ToolConfigGroup;
 };
+
+function validateServiceConfigValue(
+  serviceId: string,
+  value: string,
+): { ok: true; value: string } | { ok: false; message: string } {
+  const service = LOCAL_SERVICE_CONFIGS.find((config) => config.id === serviceId);
+  if (!service) return { ok: false, message: `Unknown local service: ${serviceId}` };
+
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: false, message: `${service.valueLabel} is required` };
+  if (service.valueLabel !== "Base URL") return { ok: true, value: trimmed };
+
+  const normalized = trimmed.replace(/\/+$/, "");
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, message: "Base URL must start with http:// or https://" };
+    }
+    return { ok: true, value: normalized };
+  } catch {
+    return { ok: false, message: "Base URL must be a valid URL" };
+  }
+}
 
 /**
  * Provider and service configurations.
@@ -36,15 +80,15 @@ export const TOOL_KEYS: readonly ToolKeyConfig[] = [
     id: service.id,
     env: service.env,
     label: service.label,
-    hint: service.example ?? service.env,
+    hint: service.example,
     inputLabel: service.valueLabel,
-    group: LOCAL_SERVICES_LABEL,
-  })),
-  { id: "tavily", env: "TAVILY_API_KEY", label: "Tavily Search", hint: "tavily.com/app/api-keys", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
-  { id: "brave", env: "BRAVE_API_KEY", label: "Brave Search", hint: "brave.com/search/api", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
-  { id: "context7", env: "CONTEXT7_API_KEY", label: "Context7 Docs", hint: "context7.com/dashboard", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
-  { id: "jina", env: "JINA_API_KEY", label: "Jina Reader hosted", hint: "hosted Reader API key from jina.ai/api", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
-  { id: "groq", env: "GROQ_API_KEY", label: "Groq Voice", hint: "console.groq.com", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL },
+    group: LOCAL_SERVICES_LABEL as ToolConfigGroup,
+  } satisfies ToolKeyConfig)),
+  { id: "tavily", env: "TAVILY_API_KEY", label: "Tavily Search", hint: "tavily.com/app/api-keys", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL as ToolConfigGroup },
+  { id: "brave", env: "BRAVE_API_KEY", label: "Brave Search", hint: "brave.com/search/api", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL as ToolConfigGroup },
+  { id: "context7", env: "CONTEXT7_API_KEY", label: "Context7 Docs", hint: "context7.com/dashboard", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL as ToolConfigGroup },
+  { id: "jina", env: "JINA_API_KEY", label: "Jina Reader hosted", hint: "hosted Reader API key from jina.ai/api", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL as ToolConfigGroup },
+  { id: "groq", env: "GROQ_API_KEY", label: "Groq Voice", hint: "console.groq.com", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL as ToolConfigGroup },
 ];
 
 /**
