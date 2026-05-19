@@ -188,6 +188,7 @@ const LOCAL_SERVICE_ENV_VARS = ["SEARXNG_BASE_URL", "NEULEDGE_CONTEXT_BIN", "JIN
 const ONBOARDING_CLOUD_BOUNDARY_COPY: typeof CLOUD_BOUNDARY_COPY = "Cloud providers send requests to third-party services.";
 
 const REQUIRED_PROVIDER_CATALOG: RequiredProviderCatalogEntry[] = [
+  { id: LOCAL_MODEL_PROVIDER_ID, label: "Local/OpenAI-compatible model", supportsApiKey: true, supportsOAuth: false, recommended: true },
   { id: "anthropic", label: "Anthropic (Claude)", supportsApiKey: true, supportsOAuth: true, recommended: true },
   { id: "openai", label: "OpenAI", supportsApiKey: true, supportsOAuth: false },
   { id: "github-copilot", label: "GitHub Copilot", supportsApiKey: false, supportsOAuth: true },
@@ -818,6 +819,10 @@ export class OnboardingService {
     if (hasStoredCredentialValue(authStorage, LOCAL_MODEL_PROVIDER_ID)) {
       return true;
     }
+    const env = this.deps.env ?? process.env;
+    if (!hasEnvValue(env, "CUSTOM_OPENAI_API_KEY")) {
+      return false;
+    }
     const config = this.readModelsJson();
     const provider = config.providers?.[LOCAL_MODEL_PROVIDER_ID];
     return Boolean(provider && typeof provider.baseUrl === "string" && provider.baseUrl.trim().length > 0);
@@ -889,7 +894,10 @@ export class OnboardingService {
 
     return REQUIRED_PROVIDER_CATALOG.map((provider) => {
       const oauthProvider = oauthProviders.get(provider.id);
-      const configuredVia = resolveCredentialSource(authStorage, provider.id, getEnvApiKeyFn);
+      const configuredVia =
+        provider.id === LOCAL_MODEL_PROVIDER_ID && this.hasLocalModelConfig(authStorage)
+          ? "auth_file"
+          : resolveCredentialSource(authStorage, provider.id, getEnvApiKeyFn);
       return {
         id: provider.id,
         label: oauthProvider?.name ?? provider.label,

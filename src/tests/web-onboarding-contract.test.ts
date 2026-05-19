@@ -579,7 +579,7 @@ test("failed API-key validation stays locked, redacts the error, and is reflecte
     getEnvApiKey: noEnvApiKey,
     validateApiKey: async () => ({
       ok: false,
-      message: "OpenAI rejected sk-test-secret-123456 because Bearer sk-test-secret-123456 is invalid",
+      message: "OpenAI rejected OPENAI_API_KEY invalid-local-placeholder because authorization failed",
     }),
   });
 
@@ -590,7 +590,7 @@ test("failed API-key validation stays locked, redacts the error, and is reflecte
         body: JSON.stringify({
           action: "save_api_key",
           providerId: "openai",
-          apiKey: "sk-test-secret-123456",
+          apiKey: "invalid-local-placeholder",
         }),
       }),
     );
@@ -605,7 +605,7 @@ test("failed API-key validation stays locked, redacts the error, and is reflecte
     assert.equal(validationPayload.onboarding.lockReason, "required_setup");
     assert.equal(validationPayload.onboarding.bridgeAuthRefresh.phase, "idle");
     assert.match(validationPayload.onboarding.lastValidation.message, /OpenAI rejected/i);
-    assert.doesNotMatch(validationPayload.onboarding.lastValidation.message, /sk-test-secret-123456/);
+    assert.doesNotMatch(validationPayload.onboarding.lastValidation.message, /invalid-local-placeholder/);
     assert.equal(authStorage.hasAuth("openai"), false);
 
     const bootResponse = await bootRoute.GET(projectRequest(fixture.projectCwd, "/api/boot"));
@@ -613,7 +613,7 @@ test("failed API-key validation stays locked, redacts the error, and is reflecte
     const bootPayload = (await bootResponse.json()) as any;
     assert.equal(bootPayload.onboarding.locked, true);
     assert.equal(bootPayload.onboarding.lastValidation.status, "failed");
-    assert.doesNotMatch(bootPayload.onboarding.lastValidation.message, /sk-test-secret-123456/);
+    assert.doesNotMatch(bootPayload.onboarding.lastValidation.message, /invalid-local-placeholder/);
   } finally {
     onboarding.resetOnboardingServiceForTests();
     await bridge.resetBridgeServiceForTests();
@@ -675,7 +675,7 @@ test("bridge auth refresh failures remain inspectable and keep the workspace loc
     getEnvApiKey: noEnvApiKey,
     validateApiKey: async () => ({ ok: true, message: "openai credentials validated" }),
     refreshBridgeAuth: async () => {
-      throw new Error("bridge restart failed for sk-refresh-secret-123456");
+      throw new Error("bridge restart failed for OPENAI_API_KEY refresh-local-placeholder");
     },
   });
 
@@ -686,7 +686,7 @@ test("bridge auth refresh failures remain inspectable and keep the workspace loc
         body: JSON.stringify({
           action: "save_api_key",
           providerId: "openai",
-          apiKey: "sk-valid-123456",
+          apiKey: "valid-local-placeholder",
         }),
       }),
     );
@@ -699,7 +699,7 @@ test("bridge auth refresh failures remain inspectable and keep the workspace loc
     assert.equal(validationPayload.onboarding.lastValidation.status, "succeeded");
     assert.equal(validationPayload.onboarding.bridgeAuthRefresh.phase, "failed");
     assert.match(validationPayload.onboarding.bridgeAuthRefresh.error, /bridge restart failed/i);
-    assert.doesNotMatch(validationPayload.onboarding.bridgeAuthRefresh.error, /sk-refresh-secret-123456/);
+    assert.doesNotMatch(validationPayload.onboarding.bridgeAuthRefresh.error, /refresh-local-placeholder/);
     assert.equal(authStorage.hasAuth("openai"), true);
 
     const bootResponse = await bootRoute.GET(projectRequest(fixture.projectCwd, "/api/boot"));
@@ -733,7 +733,7 @@ test("successful API-key validation persists the credential and unlocks onboardi
         body: JSON.stringify({
           action: "save_api_key",
           providerId: "openai",
-          apiKey: "sk-valid-123456",
+          apiKey: "valid-local-placeholder",
         }),
       }),
     );
@@ -770,7 +770,7 @@ test("logout_provider removes saved auth, refreshes the bridge, and relocks onbo
   const fixture = makeWorkspaceFixture();
   clearOnboardingEnv();
   const authStorage = AuthStorage.inMemory({
-    openai: { type: "api_key", key: "sk-saved-logout" },
+    openai: { type: "api_key", key: "saved-local-placeholder" },
   } as any);
   const harness = configureBridgeFixture(fixture, "sess-logout-success");
   onboarding.configureOnboardingServiceForTests({ authStorage, getEnvApiKey: noEnvApiKey });
