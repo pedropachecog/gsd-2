@@ -1,10 +1,5 @@
 import type { AuthStorage } from '@gsd/pi-coding-agent'
 
-type ApiKeyCredential = {
-  type?: string
-  key?: string
-}
-
 // ─── Env hydration ────────────────────────────────────────────────────────────
 
 /**
@@ -18,25 +13,22 @@ export function loadStoredEnvKeys(authStorage: AuthStorage): void {
     ['brave_answers', 'BRAVE_ANSWERS_KEY'],
     ['context7',      'CONTEXT7_API_KEY'],
     ['jina',          'JINA_API_KEY'],
+    ['jina-base-url', 'JINA_BASE_URL'],
+    ['neuledge',      'NEULEDGE_CONTEXT_BIN'],
     ['searxng',       'SEARXNG_BASE_URL'],
     ['tavily',        'TAVILY_API_KEY'],
     ['slack_bot',     'SLACK_BOT_TOKEN'],
     ['discord_bot',   'DISCORD_BOT_TOKEN'],
     ['telegram_bot',  'TELEGRAM_BOT_TOKEN'],
     ['groq',          'GROQ_API_KEY'],
-    ['minimax',       'MINIMAX_API_KEY'],
-    ['minimax-cn',    'MINIMAX_CN_API_KEY'],
     ['ollama-cloud',  'OLLAMA_API_KEY'],
     ['custom-openai', 'CUSTOM_OPENAI_API_KEY'],
   ]
   for (const [provider, envVar] of providers) {
     if (!process.env[envVar]) {
-      // Use getCredentialsForProvider to skip empty-key entries at index 0
-      // (left by legacy removeProviderToken which used set() with empty key)
-      const creds = authStorage.getCredentialsForProvider(provider)
-      const cred = creds.find((c: ApiKeyCredential) => c.type === 'api_key' && typeof c.key === 'string' && c.key.length > 0)
-      if (cred?.type === 'api_key' && typeof cred.key === 'string') {
-        process.env[envVar] = cred.key
+      const cred = authStorage.get(provider)
+      if (cred?.type === 'api_key' && cred.key) {
+        process.env[envVar] = cred.key as string
       }
     }
   }

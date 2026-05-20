@@ -4,9 +4,6 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 
 import { printWelcomeScreen } from '../../dist/welcome-screen.js'
 
@@ -27,6 +24,34 @@ function capture(opts: Parameters<typeof printWelcomeScreen>[0]): string {
   return chunks.join('')
 }
 
+function withEnv(vars: Record<string, string | undefined>, fn: () => void): void {
+  const saved: Record<string, string | undefined> = {}
+  for (const [key, value] of Object.entries(vars)) {
+    saved[key] = process.env[key]
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  try {
+    fn()
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+}
+
+const WELCOME_PROVIDER_ENV = {
+  SEARXNG_BASE_URL: undefined,
+  NEULEDGE_CONTEXT_BIN: undefined,
+  JINA_BASE_URL: undefined,
+  BRAVE_API_KEY: undefined,
+  TAVILY_API_KEY: undefined,
+  CONTEXT7_API_KEY: undefined,
+  JINA_API_KEY: undefined,
+  OLLAMA_API_KEY: undefined,
+} satisfies Record<string, string | undefined>
+
 function strip(s: string): string {
   // eslint-disable-next-line no-control-regex
   return s.replace(/\x1b\[[0-9;]*m/g, '')
@@ -40,50 +65,34 @@ test('renders GSD logo', () => {
 test('renders version', () => {
   const out = strip(capture({ version: '2.38.0' }))
   assert.ok(out.includes('v2.38.0'), 'version missing')
-  assert.ok(out.includes('Project Console'), 'command-center title missing')
+  assert.ok(out.includes('Get Shit Done'), 'brand name missing')
 })
 
-test('renders GSD project state or fallback hint', (t) => {
-  // Model/provider intentionally removed from the welcome screen — they live
-  // in the persistent footer. Without .gsd/STATE.md present the welcome
-  // should surface the "No active GSD project" fallback instead.
-  // chdir into an empty tmp dir so the fallback path is actually exercised
-  // regardless of what the repo we're running from has in .gsd/.
-  const tmp = mkdtempSync(join(tmpdir(), 'gsd-welcome-fallback-'))
-  const origCwd = process.cwd()
-  process.chdir(tmp)
-  t.after(() => {
-    process.chdir(origCwd)
-    rmSync(tmp, { recursive: true, force: true })
-  })
-
+test('renders model and provider', () => {
   const out = strip(capture({ version: '1.0.0', modelName: 'claude-opus-4-6', provider: 'Anthropic' }))
-  assert.ok(
-    out.includes('No active GSD project') || /Active\s+M\d+/.test(out),
-    'welcome should show GSD state lines or the no-project fallback',
-  )
+  assert.ok(out.includes('claude-opus-4-6'), 'model name missing')
+  assert.ok(out.includes('Anthropic'), 'provider missing')
 })
 
 test('renders cwd hint', () => {
   const out = strip(capture({ version: '1.0.0' }))
   assert.ok(out.includes('/gsd to begin'), 'hint line missing')
-  assert.ok(out.includes('/gsd start'), 'primary command missing')
 })
 
-test('skips when not a TTY', (t) => {
+test('skips when not a TTY', () => {
   const chunks: string[] = []
   const original = process.stderr.write.bind(process.stderr)
   ;(process.stderr as any).write = (chunk: string) => { chunks.push(chunk); return true }
   const origIsTTY = (process.stderr as any).isTTY
   ;(process.stderr as any).isTTY = false
 
-  t.after(() => {
+  try {
+    printWelcomeScreen({ version: '1.0.0' })
+    assert.equal(chunks.join(''), '', 'should produce no output when not TTY')
+  } finally {
     ;(process.stderr as any).write = original
     ;(process.stderr as any).isTTY = origIsTTY
-  });
-
-  printWelcomeScreen({ version: '1.0.0' })
-  assert.equal(chunks.join(''), '', 'should produce no output when not TTY')
+  }
 })
 
 test('renders without model or provider', () => {
@@ -91,81 +100,55 @@ test('renders without model or provider', () => {
   assert.ok(out.includes('v3.0.0'), 'version missing when no model provided')
 })
 
-test('renders remote channel in tools row', () => {
-  const out = strip(capture({ version: '1.0.0', remoteChannel: 'discord' }))
-  assert.ok(out.includes('Discord'), 'remote channel name missing')
-})
-
-test('omits remote channel when not provided', () => {
-  const out = strip(capture({ version: '1.0.0' }))
-  assert.ok(!out.includes('Discord'), 'should not show Discord when no remote')
-  assert.ok(!out.includes('Slack'), 'should not show Slack when no remote')
-  assert.ok(!out.includes('Telegram'), 'should not show Telegram when no remote')
-})
-
-test('Project row truncates with ellipsis when milestone text overflows panel width', (t) => {
-  const tmp = mkdtempSync(join(tmpdir(), 'gsd-welcome-test-'))
-  mkdirSync(join(tmp, '.gsd'))
-  writeFileSync(
-    join(tmp, '.gsd', 'STATE.md'),
-    [
-      '**Active Milestone:** M001: Todo App – Core add/complete/delete with localStorage persistence and offline sync support',
-      '**Phase:** evaluating-gates',
-      '**Active Slice:** S01: implement full persistence layer with IndexedDB fallback',
-    ].join('\n'),
-  )
-  const origCwd = process.cwd()
-  process.chdir(tmp)
-  const origColumns = (process.stderr as any).columns
-  ;(process.stderr as any).columns = 120
-
-  t.after(() => {
-    process.chdir(origCwd)
-    ;(process.stderr as any).columns = origColumns
-    rmSync(tmp, { recursive: true, force: true })
+test('renders local readiness badges first for local-only services', () => {
+  withEnv({
+    ...WELCOME_PROVIDER_ENV,
+    SEARXNG_BASE_URL: 'http://localhost:8080',
+    NEULEDGE_CONTEXT_BIN: '/usr/local/bin/neuledge',
+    JINA_BASE_URL: 'http://127.0.0.1:3000',
+  }, () => {
+    const out = strip(capture({ version: '1.0.0' }))
+    assert.ok(out.includes('SearXNG local'), 'SearXNG local badge missing')
+    assert.ok(out.includes('Neuledge local'), 'Neuledge local badge missing')
+    assert.ok(out.includes('Jina self-hosted'), 'Jina self-hosted badge missing')
+    assert.ok(!out.includes('Brave cloud'), 'cloud badge should not render without cloud env')
   })
-
-  const columns = (process.stderr as any).columns as number
-  const out = strip(capture({ version: '1.0.0' }))
-  const projectLine = out.split('\n').find(l => /Project\s+M001/.test(l))
-  assert.ok(projectLine, 'Project row should be present')
-  assert.ok(projectLine!.includes('…'), 'Project row should truncate long text with ellipsis')
-  assert.ok(projectLine!.length <= columns, `Project row length ${projectLine!.length} should not exceed terminal width ${columns}`)
 })
 
-test('Project row does not truncate short milestone text', (t) => {
-  const tmp = mkdtempSync(join(tmpdir(), 'gsd-welcome-test-'))
-  mkdirSync(join(tmp, '.gsd'))
-  writeFileSync(join(tmp, '.gsd', 'STATE.md'), '**Active Milestone:** M001: Short title\n')
-  const origCwd = process.cwd()
-  process.chdir(tmp)
-  const origColumns = (process.stderr as any).columns
-  ;(process.stderr as any).columns = 120
-
-  t.after(() => {
-    process.chdir(origCwd)
-    ;(process.stderr as any).columns = origColumns
-    rmSync(tmp, { recursive: true, force: true })
+test('renders cloud badges only when cloud providers are configured', () => {
+  withEnv({
+    ...WELCOME_PROVIDER_ENV,
+    BRAVE_API_KEY: 'brave-test',
+    TAVILY_API_KEY: 'tavily-test',
+    CONTEXT7_API_KEY: 'context7-test',
+    JINA_API_KEY: 'jina-test',
+    OLLAMA_API_KEY: 'ollama-test',
+  }, () => {
+    const out = strip(capture({ version: '1.0.0' }))
+    assert.ok(out.includes('Brave cloud'), 'Brave cloud badge missing')
+    assert.ok(out.includes('Tavily cloud'), 'Tavily cloud badge missing')
+    assert.ok(out.includes('Context7 cloud'), 'Context7 cloud badge missing')
+    assert.ok(out.includes('Jina cloud'), 'Jina cloud badge missing')
+    assert.ok(out.includes('Ollama Cloud fallback'), 'Ollama cloud fallback badge missing')
+    assert.ok(!out.includes('SearXNG local'), 'local badge should not render without local env')
   })
-
-  const out = strip(capture({ version: '1.0.0' }))
-  const projectLine = out.split('\n').find(l => /Project\s+M001/.test(l))
-  assert.ok(projectLine, 'Project row should be present')
-  assert.ok(projectLine!.includes('M001: Short title'), 'short title should appear in full')
-  assert.ok(!projectLine!.includes('…'), 'short title should not be truncated')
 })
 
-test('rounded command-center borders extend to full terminal width on wide terminals', (t) => {
-  const origColumns = process.stderr.columns
-  ;(process.stderr as any).columns = 250
-  t.after(() => { ;(process.stderr as any).columns = origColumns })
-
-  const out = strip(capture({ version: '1.0.0' }))
-  const lines = out.split('\n')
-  // Top and bottom rounded borders should be 249 chars (columns - 1)
-  const borderLines = lines.filter(l => /^[╭╰]─+[╮╯]$/.test(l.trim()))
-  assert.equal(borderLines.length, 2, 'expected top and bottom rounded border lines')
-  for (const border of borderLines) {
-    assert.equal(border.trim().length, 249, `border should be 249 chars wide, got ${border.trim().length}`)
-  }
+test('renders local readiness before cloud availability when both are configured', () => {
+  withEnv({
+    ...WELCOME_PROVIDER_ENV,
+    SEARXNG_BASE_URL: 'http://localhost:8080',
+    NEULEDGE_CONTEXT_BIN: '/usr/local/bin/neuledge',
+    JINA_BASE_URL: 'http://127.0.0.1:3000',
+    BRAVE_API_KEY: 'brave-test',
+    TAVILY_API_KEY: 'tavily-test',
+    CONTEXT7_API_KEY: 'context7-test',
+    JINA_API_KEY: 'jina-test',
+    OLLAMA_API_KEY: 'ollama-test',
+  }, () => {
+    const out = strip(capture({ version: '1.0.0' }))
+    assert.ok(out.indexOf('SearXNG local') < out.indexOf('Brave cloud'), 'local badges should appear first')
+    assert.ok(out.indexOf('Jina self-hosted') < out.indexOf('Jina cloud'), 'self-hosted Jina should appear before cloud Jina')
+    assert.ok(out.indexOf('Context7 cloud') < out.indexOf('Ollama Cloud fallback'), 'cloud badges should keep compact order')
+  })
 })

@@ -58,6 +58,16 @@ function withCwd(nextCwd: string, fn: () => void): void {
 }
 
 const PRESENT_TEST_VALUE = "configured";
+const OPTIONAL_PROVIDER_ENV = {
+  SEARXNG_BASE_URL: undefined,
+  NEULEDGE_CONTEXT_BIN: undefined,
+  JINA_BASE_URL: undefined,
+  BRAVE_API_KEY: undefined,
+  TAVILY_API_KEY: undefined,
+  CONTEXT7_API_KEY: undefined,
+  JINA_API_KEY: undefined,
+  OLLAMA_API_KEY: undefined,
+} satisfies Record<string, string | undefined>;
 
 // ─── formatProviderReport ─────────────────────────────────────────────────────
 
@@ -108,14 +118,19 @@ test("formatProviderReport shows warning icon for warning status", () => {
   assert.ok(out.includes("⚠"), "should include warning icon");
 });
 
-test("formatProviderReport groups by category", () => {
+test("formatProviderReport groups local services before cloud providers", () => {
   const results: ProviderCheckResult[] = [
-    { name: "anthropic", label: "Anthropic", category: "llm", status: "ok", message: "ok", required: true },
-    { name: "brave", label: "Brave Search", category: "search", status: "unconfigured", message: "not configured", required: false },
+    { name: "searxng", label: "SearXNG", category: "search", status: "ok", message: "SearXNG — configured (local/self-hosted, env)", required: false, sourceLabel: "local/self-hosted" },
+    { name: "jina-base-url", label: "Jina Reader self-hosted", category: "tool", status: "ok", message: "Jina Reader self-hosted — ready (direct local)", required: false, sourceLabel: "direct local" },
+    { name: "brave", label: "Brave Search", category: "search", status: "unconfigured", message: "Brave Search — unconfigured cloud provider", required: false, sourceLabel: "cloud provider" },
   ];
   const out = formatProviderReport(results);
-  assert.ok(out.includes("LLM Providers"), "should have LLM section");
-  assert.ok(out.includes("Search"), "should have Search section");
+  assert.ok(out.includes("Local services"), "should have Local services section");
+  assert.ok(out.includes("Cloud providers"), "should have Cloud providers section");
+  assert.ok(out.indexOf("Local services") < out.indexOf("Cloud providers"), "local services should render first");
+  assert.ok(out.includes("local/self-hosted"), "should include local/self-hosted source");
+  assert.ok(out.includes("direct local"), "should include direct local source");
+  assert.ok(out.includes("cloud provider"), "should include cloud provider source");
 });
 
 test("formatProviderReport omits detail for ok status", () => {
@@ -196,7 +211,7 @@ test("runProviderChecks detects Anthropic key from ANTHROPIC_API_KEY env var", (
   // Isolate from real HOME so loadEffectiveGSDPreferences returns null (default → anthropic)
   // and auth.json lookups hit an empty directory.
   const tmpHome = realpathSync(mkdtempSync(join(tmpdir(), "gsd-providers-env-test-")));
-  withEnv({ ANTHROPIC_API_KEY: "sk-ant-test-key", ANTHROPIC_OAUTH_TOKEN: undefined, HOME: tmpHome }, () => {
+  withEnv({ ANTHROPIC_API_KEY: "anthropic-test-key", ANTHROPIC_OAUTH_TOKEN: undefined, HOME: tmpHome }, () => {
     try {
       const results = runProviderChecks();
       const anthropic = results.find(r => r.name === "anthropic");
@@ -236,23 +251,34 @@ test("runProviderChecks returns error for Anthropic when no key present", () => 
 
 test("runProviderChecks optional providers have required=false", () => {
   const results = runProviderChecks();
-  const optional = results.filter(r => ["brave", "tavily", "searxng", "jina", "context7"].includes(r.name));
+  const optional = results.filter(r => ["brave", "tavily", "searxng", "neuledge", "jina-base-url", "jina", "context7", "ollama-cloud"].includes(r.name));
   for (const r of optional) {
     assert.equal(r.required, false, `${r.name} should not be required`);
   }
 });
 
-test("runProviderChecks optional providers show unconfigured when no key", () => {
+test("runProviderChecks local services show unconfigured non-blocking hints when no values are configured", () => {
   withEnv(
-    { BRAVE_API_KEY: undefined, TAVILY_API_KEY: undefined, SEARXNG_BASE_URL: undefined, JINA_API_KEY: undefined, CONTEXT7_API_KEY: undefined },
+    OPTIONAL_PROVIDER_ENV,
     () => {
       const origHome = process.env.HOME;
       process.env.HOME = mkdtempSync(join(tmpdir(), "gsd-providers-test-"));
       try {
         const results = runProviderChecks();
         const searxng = results.find(r => r.name === "searxng");
+        const neuledge = results.find(r => r.name === "neuledge");
+        const jinaBaseUrl = results.find(r => r.name === "jina-base-url");
         assert.ok(searxng, "searxng should be present");
+        assert.ok(neuledge, "neuledge should be present");
+        assert.ok(jinaBaseUrl, "jina self-hosted should be present");
         assert.equal(searxng!.status, "unconfigured", "should be unconfigured");
+        assert.equal(neuledge!.status, "unconfigured", "should be unconfigured");
+        assert.equal(jinaBaseUrl!.status, "unconfigured", "should be unconfigured");
+        assert.equal(searxng!.required, false, "missing SearXNG should be non-blocking");
+        assert.equal(neuledge!.required, false, "missing Neuledge should be non-blocking");
+        assert.equal(jinaBaseUrl!.required, false, "missing Jina self-hosted should be non-blocking");
+        assert.equal(searxng!.sourceLabel, "local/self-hosted");
+        assert.match(searxng!.message, /unconfigured local\/self-hosted service hint/);
       } finally {
         rmSync(process.env.HOME!, { recursive: true, force: true });
         process.env.HOME = origHome;
@@ -261,12 +287,37 @@ test("runProviderChecks optional providers show unconfigured when no key", () =>
   );
 });
 
-test("runProviderChecks optional providers show ok when key set", () => {
-  withEnv({ SEARXNG_BASE_URL: "http://localhost:8086" }, () => {
+test("runProviderChecks local services show configured local/self-hosted when values are set", () => {
+  withEnv({ ...OPTIONAL_PROVIDER_ENV, SEARXNG_BASE_URL: "http://localhost:8086", NEULEDGE_CONTEXT_BIN: "/usr/local/bin/neuledge", JINA_BASE_URL: "http://127.0.0.1:3000" }, () => {
     const results = runProviderChecks();
     const searxng = results.find(r => r.name === "searxng");
+    const neuledge = results.find(r => r.name === "neuledge");
+    const jinaBaseUrl = results.find(r => r.name === "jina-base-url");
     assert.ok(searxng, "searxng should be present");
+    assert.ok(neuledge, "neuledge should be present");
+    assert.ok(jinaBaseUrl, "self-hosted Jina should be present");
     assert.equal(searxng!.status, "ok", "should be ok when env var set");
+    assert.equal(neuledge!.status, "ok", "should be ok when env var set");
+    assert.equal(jinaBaseUrl!.status, "ok", "should be ok when env var set");
+    assert.match(searxng!.message, /configured \(local\/self-hosted, env\)/);
+    assert.match(neuledge!.message, /configured \(local\/self-hosted, env\)/);
+  });
+});
+
+test("runProviderChecks reports hosted providers as cloud provider or explicit cloud fallback", () => {
+  withEnv({ ...OPTIONAL_PROVIDER_ENV, CONTEXT7_API_KEY: PRESENT_TEST_VALUE, JINA_API_KEY: PRESENT_TEST_VALUE, OLLAMA_API_KEY: PRESENT_TEST_VALUE }, () => {
+    const results = runProviderChecks();
+    const context7 = results.find(r => r.name === "context7");
+    const jina = results.find(r => r.name === "jina");
+    const ollamaCloud = results.find(r => r.name === "ollama-cloud");
+    assert.ok(context7, "Context7 cloud result should exist");
+    assert.ok(jina, "Jina cloud result should exist");
+    assert.ok(ollamaCloud, "Ollama Cloud fallback result should exist");
+    assert.equal(context7!.sourceLabel, "cloud provider");
+    assert.equal(jina!.sourceLabel, "cloud provider");
+    assert.equal(ollamaCloud!.sourceLabel, "explicit cloud fallback");
+    assert.match(context7!.message, /API key present \(cloud provider, env\)/);
+    assert.match(ollamaCloud!.message, /API key present \(explicit cloud fallback, env\)/);
   });
 });
 
@@ -281,7 +332,7 @@ test("runProviderChecks detects key from auth.json", () => {
     // AuthStorage persists credentials with provider ID as the top-level key:
     // { "anthropic": { "type": "api_key", "key": "..." } }
     const authData = {
-      anthropic: { type: "api_key", key: "sk-ant-from-auth-json" },
+      anthropic: { type: "api_key", key: "anthropic-from-auth-json" },
     };
     writeFileSync(join(agentDir, "auth.json"), JSON.stringify(authData));
 

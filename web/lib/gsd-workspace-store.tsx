@@ -199,6 +199,30 @@ export interface WorkspaceOnboardingOptionalSectionState {
   configuredItems: string[]
 }
 
+export type WorkspaceOnboardingServiceGroupId = "local_services" | "cloud_providers"
+export type WorkspaceOnboardingServiceValueLabel = "Base URL" | "CLI path" | "API key"
+export type WorkspaceOnboardingServiceConfiguredVia = "auth_file" | "environment" | null
+
+export interface WorkspaceOnboardingOptionalServiceConfigState {
+  id: string
+  label: string
+  group: WorkspaceOnboardingServiceGroupId
+  valueLabel: WorkspaceOnboardingServiceValueLabel
+  envVar?: string
+  example?: string
+  configured: boolean
+  configuredVia: WorkspaceOnboardingServiceConfiguredVia
+  status: "ready" | "skipped"
+  warning: string | null
+}
+
+export interface WorkspaceOnboardingOptionalServiceGroupState {
+  id: WorkspaceOnboardingServiceGroupId
+  label: "Local services" | "Cloud providers"
+  boundaryCopy: string | null
+  providers: WorkspaceOnboardingOptionalServiceConfigState[]
+}
+
 export interface WorkspaceOnboardingValidationResult {
   status: "succeeded" | "failed"
   providerId: string
@@ -270,6 +294,7 @@ export interface WorkspaceOnboardingState {
     blocking: false
     skippable: true
     sections: WorkspaceOnboardingOptionalSectionState[]
+    serviceGroups: WorkspaceOnboardingOptionalServiceGroupState[]
   }
   lastValidation: WorkspaceOnboardingValidationResult | null
   activeFlow: WorkspaceOnboardingFlowState | null
@@ -485,6 +510,7 @@ export type WorkspaceOnboardingRequestState =
   | "idle"
   | "refreshing"
   | "saving_api_key"
+  | "saving_service_config"
   | "starting_provider_flow"
   | "submitting_provider_flow_input"
   | "cancelling_provider_flow"
@@ -788,6 +814,7 @@ function mergeOnboardingState(
       ...current.optional,
       ...(patch.optional ?? {}),
       sections: patch.optional?.sections ?? current.optional.sections,
+      serviceGroups: patch.optional?.serviceGroups ?? current.optional.serviceGroups,
     },
     bridgeAuthRefresh: {
       ...current.bridgeAuthRefresh,
@@ -995,6 +1022,14 @@ function summarizeOnboardingState(onboarding: WorkspaceOnboardingState): { type:
   }
 
   return null
+}
+
+function findOnboardingServiceLabel(onboarding: WorkspaceOnboardingState, serviceId: string): string {
+  for (const group of onboarding.optional.serviceGroups ?? []) {
+    const service = group.providers.find((provider) => provider.id === serviceId)
+    if (service) return service.label
+  }
+  return "saved service config"
 }
 
 function bootSeedLines(boot: WorkspaceBootPayload): WorkspaceTerminalLine[] {
@@ -1494,6 +1529,15 @@ export function getOnboardingPresentation(
       phase: "validating",
       label: "Validating credentials",
       detail: "Checking the provider key and saving it only if validation succeeds.",
+      tone: "info",
+    }
+  }
+
+  if (state.onboardingRequestState === "saving_service_config") {
+    return {
+      phase: "validating",
+      label: "Saving service config",
+      detail: "Checking the local service value and saving it without changing required provider setup.",
       tone: "info",
     }
   }
@@ -4511,6 +4555,65 @@ export class GSDWorkspaceStore {
     }
   }
 
+  saveServiceConfig = async (
+    serviceId: string,
+    value: string,
+    options: { modelId?: string; apiKey?: string } = {},
+  ): Promise<WorkspaceOnboardingState | null> => {
+    this.patchState({
+      onboardingRequestState: "saving_service_config",
+      onboardingRequestProviderId: serviceId,
+      lastClientError: null,
+    })
+
+    try {
+      const response = await authFetch(this.buildUrl("/api/onboarding"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          action: "save_service_config",
+          serviceId,
+          value,
+          ...options,
+        }),
+      })
+      const payload = (await response.json()) as OnboardingApiPayload
+      if (payload.onboarding) {
+        this.applyOnboardingState(payload.onboarding)
+      }
+      if (!response.ok) {
+        throw new Error(payload.error ?? `Service config failed with ${response.status}`)
+      }
+      if (!payload.onboarding) {
+        throw new Error(payload.error ?? "Service config response did not include onboarding state")
+      }
+      const onboarding = payload.onboarding
+      await this.syncAfterOnboardingMutation(onboarding)
+      this.patchState({
+        terminalLines: withTerminalLine(
+          this.state.terminalLines,
+          createTerminalLine("success", `${findOnboardingServiceLabel(onboarding, serviceId)} saved service config`),
+        ),
+      })
+      return onboarding
+    } catch (error) {
+      const message = normalizeClientError(error)
+      this.patchState({
+        lastClientError: message,
+        terminalLines: withTerminalLine(this.state.terminalLines, createTerminalLine("error", `Service config failed — ${message}`)),
+      })
+      return null
+    } finally {
+      this.patchState({
+        onboardingRequestState: "idle",
+        onboardingRequestProviderId: null,
+      })
+    }
+  }
+
   startProviderFlow = async (providerId: string): Promise<WorkspaceOnboardingState | null> => {
     this.patchState({
       onboardingRequestState: "starting_provider_flow",
@@ -5309,6 +5412,7 @@ export function useGSDWorkspaceActions(): Pick<
   | "compactSessionFromSurface"
   | "saveApiKey"
   | "saveApiKeyFromSurface"
+  | "saveServiceConfig"
   | "startProviderFlow"
   | "startProviderFlowFromSurface"
   | "submitProviderFlowInput"
@@ -5373,6 +5477,7 @@ export function useGSDWorkspaceActions(): Pick<
     compactSessionFromSurface: store.compactSessionFromSurface,
     saveApiKey: store.saveApiKey,
     saveApiKeyFromSurface: store.saveApiKeyFromSurface,
+    saveServiceConfig: store.saveServiceConfig,
     startProviderFlow: store.startProviderFlow,
     startProviderFlowFromSurface: store.startProviderFlowFromSurface,
     submitProviderFlowInput: store.submitProviderFlowInput,

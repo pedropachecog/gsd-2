@@ -225,6 +225,96 @@ test("slice_parallel numeric max_workers is bounded to 1..8", () => {
   assert.ok(tooHigh.errors.some(e => e.includes("slice_parallel.max_workers")));
 });
 
+test("workspace.repositories validates and is preserved", () => {
+  const { preferences, errors, warnings } = validatePreferences({
+    workspace: {
+      mode: "parent",
+      repositories: {
+        frontend: {
+          path: "frontend",
+          role: "web UI",
+          verification: ["npm test"],
+          commit_policy: "skip",
+        },
+        backend: {
+          path: "backend",
+          role: "API",
+        },
+      },
+    },
+  });
+
+  assert.equal(errors.length, 0);
+  assert.equal(warnings.filter(w => w.includes("workspace")).length, 0);
+  assert.equal(preferences.workspace?.mode, "parent");
+  assert.deepEqual(preferences.workspace?.repositories?.frontend, {
+    path: "frontend",
+    role: "web UI",
+    verification: ["npm test"],
+    commit_policy: "skip",
+  });
+  assert.deepEqual(preferences.workspace?.repositories?.backend, {
+    path: "backend",
+    role: "API",
+  });
+});
+
+test("workspace.repositories.commit_policy rejects invalid values", () => {
+  const { errors } = validatePreferences({
+    workspace: {
+      repositories: {
+        frontend: {
+          path: "frontend",
+          commit_policy: "manual",
+        },
+      },
+    },
+  } as any);
+
+  assert.ok(errors.some((e) => e.includes("workspace.repositories.frontend.commit_policy")));
+});
+
+test("workspace.repositories rejects invalid shapes", () => {
+  const { errors } = validatePreferences({
+    workspace: {
+      mode: "invalid-mode",
+      repositories: {
+        "bad id": { path: "frontend" },
+        backend: { path: "" },
+      },
+    },
+  } as any);
+
+  assert.ok(errors.some(e => e.includes("workspace.mode")));
+  assert.ok(errors.some(e => e.includes('workspace.repositories key "bad id"')));
+  assert.ok(errors.some(e => e.includes("workspace.repositories.backend.path")));
+});
+
+test("workspace.repositories rejects duplicate paths with leading ./ normalization", () => {
+  const { errors } = validatePreferences({
+    workspace: {
+      mode: "parent",
+      repositories: {
+        frontend: { path: "frontend" },
+        frontendAlias: { path: "./frontend/" },
+      },
+    },
+  });
+
+  assert.ok(errors.some((e) => e.includes("workspace.repositories contains duplicate path")));
+});
+
+
+test("workspace is a recognized preference key (no unknown warning)", () => {
+  const { warnings } = validatePreferences({
+    workspace: { mode: "project" },
+  });
+  assert.equal(
+    warnings.filter(w => w.includes("unknown preference key \"workspace\"")).length,
+    0,
+  );
+});
+
 test("valid values pass through correctly", () => {
   const { preferences: p1 } = validatePreferences({ budget_enforcement: "halt" });
   assert.equal(p1.budget_enforcement, "halt");
@@ -234,6 +324,26 @@ test("valid values pass through correctly", () => {
 
   const { preferences: p3 } = validatePreferences({ auto_supervisor: { model: "claude-opus-4-6" } });
   assert.equal(p3.auto_supervisor?.model, "claude-opus-4-6");
+});
+
+test("search_provider accepts searxng and rejects unknown values", () => {
+  const valid = validatePreferences({ search_provider: "searxng" });
+  assert.equal(valid.errors.length, 0);
+  assert.equal(valid.preferences.search_provider, "searxng");
+
+  const invalid = validatePreferences({ search_provider: "duckduckgo" as any });
+  assert.ok(invalid.errors.some((error) => error.includes("search_provider")));
+  assert.ok(invalid.errors.some((error) => error.includes("searxng")));
+});
+
+test("documentation_backend accepts local and hosted backend values", () => {
+  const neuledge = validatePreferences({ documentation_backend: "neuledge" });
+  assert.equal(neuledge.errors.length, 0);
+  assert.equal(neuledge.preferences.documentation_backend, "neuledge");
+
+  const invalid = validatePreferences({ documentation_backend: "docs-r-us" as any });
+  assert.ok(invalid.errors.some((error) => error.includes("documentation_backend")));
+  assert.ok(invalid.errors.some((error) => error.includes("neuledge")));
 });
 
 test("min_request_interval_ms floors decimals and rejects timer overflow values", () => {
@@ -248,16 +358,6 @@ test("min_request_interval_ms floors decimals and rejects timer overflow values"
   const tooHigh = validatePreferences({ min_request_interval_ms: 2_147_483_648 });
   assert.ok(tooHigh.errors.some(e => e.includes("min_request_interval_ms must be a non-negative number <= 2147483647")));
   assert.equal(tooHigh.preferences.min_request_interval_ms, undefined);
-});
-
-test("search_provider accepts searxng and rejects unknown values", () => {
-  const valid = validatePreferences({ search_provider: "searxng" });
-  assert.equal(valid.errors.length, 0);
-  assert.equal(valid.preferences.search_provider, "searxng");
-
-  const invalid = validatePreferences({ search_provider: "duckduckgo" as any });
-  assert.ok(invalid.errors.some((error) => error.includes("search_provider")));
-  assert.ok(invalid.errors.some((error) => error.includes("searxng")));
 });
 
 test("mixed valid/invalid/unknown keys handled correctly", () => {

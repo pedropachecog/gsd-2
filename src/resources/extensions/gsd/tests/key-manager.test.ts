@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { AuthStorage } from "@gsd/pi-coding-agent";
 import {
   maskKey,
+  maskDisplayUrl,
   formatDuration,
   describeCredential,
   findProvider,
   getAllKeyStatuses,
   formatKeyDashboard,
+  testProviderKey,
   formatTestResults,
   runKeyDoctor,
   formatDoctorFindings,
@@ -21,7 +23,7 @@ function makeAuth(data: Record<string, any> = {}): AuthStorage {
 // ─── maskKey ────────────────────────────────────────────────────────────────────
 
 test("maskKey masks a normal API key showing first 4 and last 4", () => {
-  assert.equal(maskKey("sk-ant-api03-abcdefghijklmnop"), "sk-a***mnop");
+  assert.equal(maskKey("anthropic-api-key-fixture-abcdefghijklmnop"), "anth***mnop");
 });
 
 test("maskKey masks a short key showing first 2 and last 2", () => {
@@ -38,6 +40,15 @@ test("maskKey handles very short keys gracefully", () => {
 
 test("maskKey handles 12-char boundary", () => {
   assert.equal(maskKey("123456789012"), "1234***9012");
+});
+
+test("maskDisplayUrl redacts URL userinfo while preserving host details", () => {
+  assert.equal(
+    maskDisplayUrl("https://user:password@example.test:8443/reader"),
+    "https://***:***@example.test:8443/reader",
+  );
+  assert.equal(maskDisplayUrl("http://127.0.0.1:3000"), "http://127.0.0.1:3000/");
+  assert.equal(maskDisplayUrl("not a url"), "not a url");
 });
 
 // ─── formatDuration ─────────────────────────────────────────────────────────────
@@ -66,9 +77,9 @@ test("formatDuration returns expired for zero or negative", () => {
 // ─── describeCredential ─────────────────────────────────────────────────────────
 
 test("describeCredential describes an API key with masked value", () => {
-  const result = describeCredential({ type: "api_key", key: "sk-ant-test-key-12345" });
+  const result = describeCredential({ type: "api_key", key: "anthropic-test-key-12345" });
   assert.ok(result.includes("API key"));
-  assert.ok(result.includes("sk-a"));
+  assert.ok(result.includes("anth"));
   assert.ok(result.includes("2345"));
 });
 
@@ -162,6 +173,24 @@ test("PROVIDER_REGISTRY includes all tool/search providers", () => {
   assert.ok(ids.includes("jina"));
 });
 
+test("PROVIDER_REGISTRY groups local services and cloud providers without legacy hosted labels", () => {
+  const searxng = findProvider("searxng");
+  const neuledge = findProvider("neuledge");
+  const jinaBaseUrl = findProvider("jina-base-url");
+  const context7 = findProvider("context7");
+  const jina = findProvider("jina");
+
+  assert.equal(searxng?.setupGroup, "local_services");
+  assert.equal(searxng?.valueLabel, "Base URL");
+  assert.equal(neuledge?.setupGroup, "local_services");
+  assert.equal(neuledge?.valueLabel, "CLI path");
+  assert.equal(jinaBaseUrl?.setupGroup, "local_services");
+  assert.equal(jinaBaseUrl?.valueLabel, "Base URL");
+  assert.equal(context7?.setupGroup, "cloud_providers");
+  assert.equal(jina?.setupGroup, "cloud_providers");
+  assert.doesNotMatch(PROVIDER_REGISTRY.map((p) => p.label).join("\n"), new RegExp("Hosted" + " optional", "i"));
+});
+
 // ─── getAllKeyStatuses ───────────────────────────────────────────────────────────
 
 test("getAllKeyStatuses shows unconfigured providers as not configured", () => {
@@ -173,7 +202,7 @@ test("getAllKeyStatuses shows unconfigured providers as not configured", () => {
 });
 
 test("getAllKeyStatuses detects keys in auth.json", () => {
-  const auth = makeAuth({ anthropic: { type: "api_key", key: "sk-ant-test" } });
+  const auth = makeAuth({ anthropic: { type: "api_key", key: "anthropic-test-key" } });
   const statuses = getAllKeyStatuses(auth);
   const anthropic = statuses.find((s) => s.provider.id === "anthropic");
   assert.equal(anthropic?.configured, true);
@@ -184,8 +213,8 @@ test("getAllKeyStatuses detects keys in auth.json", () => {
 test("getAllKeyStatuses detects multiple keys", () => {
   const auth = makeAuth({
     openai: [
-      { type: "api_key", key: "sk-key1" },
-      { type: "api_key", key: "sk-key2" },
+      { type: "api_key", key: "openai-test-key1" },
+      { type: "api_key", key: "openai-test-key2" },
     ],
   });
   const statuses = getAllKeyStatuses(auth);
@@ -220,7 +249,7 @@ test("getAllKeyStatuses finds valid keys even when empty-key entry exists at ind
 
 test("getAllKeyStatuses detects env var keys", () => {
   const original = process.env.OPENAI_API_KEY;
-  process.env.OPENAI_API_KEY = "sk-env-test";
+  process.env.OPENAI_API_KEY = "openai-env-test";
   try {
     const auth = makeAuth();
     const statuses = getAllKeyStatuses(auth);
@@ -236,23 +265,66 @@ test("getAllKeyStatuses detects env var keys", () => {
   }
 });
 
+test("getAllKeyStatuses redacts userinfo in stored base URLs", () => {
+  const auth = makeAuth({
+    "jina-base-url": {
+      type: "api_key",
+      key: "https://reader-user:reader-password@example.test:3000",
+    },
+  });
+
+  const statuses = getAllKeyStatuses(auth);
+  const jina = statuses.find((s) => s.provider.id === "jina-base-url");
+  assert.equal(jina?.configured, true);
+  assert.match(jina?.description ?? "", /Base URL \(https:\/\/\*\*\*:\*\*\*@example\.test:3000\/\)/);
+  assert.doesNotMatch(jina?.description ?? "", /reader-password/);
+});
+
+test("getAllKeyStatuses displays local CLI paths as paths and not masked API keys", () => {
+  const auth = makeAuth({
+    neuledge: {
+      type: "api_key",
+      key: "/usr/local/bin/neuledge",
+    },
+  });
+
+  const statuses = getAllKeyStatuses(auth);
+  const neuledge = statuses.find((s) => s.provider.id === "neuledge");
+  assert.equal(neuledge?.configured, true);
+  assert.equal(neuledge?.description, "CLI path (/usr/local/bin/neuledge)");
+  assert.doesNotMatch(neuledge?.description ?? "", /\*\*\*/);
+});
+
 // ─── formatKeyDashboard ─────────────────────────────────────────────────────────
 
 test("formatKeyDashboard includes header and category sections", () => {
-  const auth = makeAuth({ anthropic: { type: "api_key", key: "sk-ant-test-key" } });
+  const auth = makeAuth({ anthropic: { type: "api_key", key: "anthropic-test-key" } });
   const statuses = getAllKeyStatuses(auth);
   const output = formatKeyDashboard(statuses);
 
-  assert.ok(output.includes("GSD API Key Manager"));
-  assert.ok(output.includes("LLM Providers"));
-  assert.ok(output.includes("Search Providers"));
-  assert.ok(output.includes("Tool Keys"));
+  assert.ok(output.includes("GSD provider configuration manager"));
+  assert.ok(output.includes("Local services"));
+  assert.ok(output.includes("Cloud providers"));
   assert.ok(output.includes("Remote Integrations"));
+});
+
+test("formatKeyDashboard renders Local services before Cloud providers", () => {
+  const auth = makeAuth({
+    searxng: { type: "api_key", key: "https://search-user:reader-password@example.test/search" },
+    anthropic: { type: "api_key", key: "anthropic-test-key" },
+  });
+  const output = formatKeyDashboard(getAllKeyStatuses(auth));
+
+  assert.ok(output.indexOf("Local services") >= 0);
+  assert.ok(output.indexOf("Cloud providers") >= 0);
+  assert.ok(output.indexOf("Local services") < output.indexOf("Cloud providers"));
+  assert.match(output, /https:\/\/\*\*\*:\*\*\*@example\.test\/search/);
+  assert.doesNotMatch(output, /reader-password/);
 });
 
 test("formatKeyDashboard shows configured counts", () => {
   const auth = makeAuth({
-    anthropic: { type: "api_key", key: "sk-ant-test" },
+    anthropic: { type: "api_key", key: "anthropic-test-key" },
     tavily: { type: "api_key", key: "tvly-test" },
   });
   const statuses = getAllKeyStatuses(auth);
@@ -318,6 +390,39 @@ test("formatTestResults shows summary counts for mixed results", () => {
   assert.ok(output.includes("1 skipped"));
 });
 
+test("testProviderKey shape-validates local service values without live calls", async () => {
+  const auth = makeAuth({
+    searxng: { type: "api_key", key: "http://localhost:8080" },
+    neuledge: { type: "api_key", key: "/usr/local/bin/neuledge" },
+  });
+
+  const searxng = findProvider("searxng");
+  const neuledge = findProvider("neuledge");
+  assert.ok(searxng);
+  assert.ok(neuledge);
+
+  const searxngResult = await testProviderKey(searxng, auth);
+  const neuledgeResult = await testProviderKey(neuledge, auth);
+
+  assert.equal(searxngResult.status, "skipped");
+  assert.equal(searxngResult.message, "Base URL shape valid; live local service check skipped");
+  assert.equal(neuledgeResult.status, "skipped");
+  assert.equal(neuledgeResult.message, "CLI path shape valid; live local service check skipped");
+  assert.doesNotMatch(`${searxngResult.message}\n${neuledgeResult.message}`, /no test endpoint configured/i);
+});
+
+test("testProviderKey rejects invalid local Base URL shape without live calls", async () => {
+  const auth = makeAuth({
+    "jina-base-url": { type: "api_key", key: "ftp://example.test/reader" },
+  });
+  const provider = findProvider("jina-base-url");
+  assert.ok(provider);
+
+  const result = await testProviderKey(provider, auth);
+  assert.equal(result.status, "invalid");
+  assert.equal(result.message, "Base URL must start with http:// or https://");
+});
+
 // ─── runKeyDoctor ───────────────────────────────────────────────────────────────
 
 test("runKeyDoctor reports empty keys", () => {
@@ -376,7 +481,7 @@ test("runKeyDoctor reports missing LLM provider", () => {
 });
 
 test("runKeyDoctor does not report missing LLM when one is configured", () => {
-  const auth = makeAuth({ anthropic: { type: "api_key", key: "sk-ant-test" } });
+  const auth = makeAuth({ anthropic: { type: "api_key", key: "anthropic-test-key" } });
   const findings = runKeyDoctor(auth);
   const missingLlm = findings.find((f) => f.message.includes("No LLM provider"));
   assert.equal(missingLlm, undefined);
@@ -412,7 +517,7 @@ test("runKeyDoctor reports env var conflicts", () => {
 });
 
 test("runKeyDoctor returns no issues when everything is healthy", () => {
-  const auth = makeAuth({ anthropic: { type: "api_key", key: "sk-ant-healthy" } });
+  const auth = makeAuth({ anthropic: { type: "api_key", key: "anthropic-healthy-key" } });
   const findings = runKeyDoctor(auth);
   const nonFileFindings = findings.filter((f) => !f.message.includes("auth.json permissions"));
   assert.equal(nonFileFindings.length, 0);

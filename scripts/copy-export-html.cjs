@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-const { mkdirSync, cpSync } = require('fs');
+const { mkdirSync, cpSync, rmSync } = require('fs');
 const { resolve } = require('path');
 const src = resolve(__dirname, '..', 'packages', 'pi-coding-agent', 'dist', 'core', 'export-html');
-mkdirSync('pkg/dist/core/export-html', { recursive: true });
-cpSync(src, 'pkg/dist/core/export-html', { recursive: true });
+const dest = 'pkg/dist/core/export-html';
+rmSync(dest, { recursive: true, force: true });
+mkdirSync(dest, { recursive: true });
+cpSync(src, dest, { recursive: true });

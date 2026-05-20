@@ -26,7 +26,7 @@ import {
   getBraveApiKey,
   getSearxngBaseUrl,
   braveHeaders,
-  resolveSearchProvider,
+  resolveSearchProviderDetails,
 } from "./provider.js";
 import { normalizeTavilyResult, mapFreshnessToTavily, type TavilySearchResponse } from "./tavily.js";
 import {
@@ -108,6 +108,7 @@ interface SearchDetails {
   error?: string;
   retryAfterMs?: number;
   provider?: 'tavily' | 'brave' | 'ollama' | 'searxng';
+  providerNotice?: string;
 }
 
 // =============================================================================
@@ -120,20 +121,14 @@ searchCache.startPurgeInterval(60_000);
 
 // Consecutive duplicate search guard (#949)
 // Tracks recent query keys to detect and break search loops.
-const MAX_CONSECUTIVE_DUPES = 1;
+const MAX_CONSECUTIVE_DUPES = 3;
 let lastSearchKey = "";
 let consecutiveDupeCount = 0;
 
-// Session-level total search budget (all queries, not just duplicates).
-// Prevents unbounded search accumulation across varied queries.
-const MAX_SEARCHES_PER_SESSION = 15;
-let sessionTotalSearches = 0;
-
-/** Reset session-scoped search guard state (both duplicate and budget). */
+/** Reset session-scoped duplicate-search guard state. */
 export function resetSearchLoopGuardState(): void {
   lastSearchKey = "";
   consecutiveDupeCount = 0;
-  sessionTotalSearches = 0;
 }
 
 // Summarizer responses: max 50 entries, 15-minute TTL
@@ -403,23 +398,21 @@ export function registerSearchTool(pi: ExtensionAPI) {
       // ------------------------------------------------------------------
       // Resolve search provider
       // ------------------------------------------------------------------
-      const provider = resolveSearchProvider();
+      const resolution = resolveSearchProviderDetails();
+      const provider = resolution.provider;
       if (!provider) {
-        return {
-          content: [{ type: "text", text: "Web search unavailable: No search provider is configured. Use secure_env_collect to set TAVILY_API_KEY, BRAVE_API_KEY, OLLAMA_API_KEY, or SEARXNG_BASE_URL." }],
-          isError: true,
-          details: { errorKind: "auth_error", error: "No search API key set" } satisfies Partial<SearchDetails>,
-        };
-      }
+        if (resolution.setupGuidance) {
+          return {
+            content: [{ type: "text", text: `Web search unavailable: ${resolution.setupGuidance}` }],
+            isError: true,
+            details: { errorKind: "auth_error", error: "SearXNG setup required" } satisfies Partial<SearchDetails>,
+          };
+        }
 
-      // ------------------------------------------------------------------
-      // Session-level search budget
-      // ------------------------------------------------------------------
-      if (sessionTotalSearches >= MAX_SEARCHES_PER_SESSION) {
         return {
-          content: [{ type: "text" as const, text: `⚠️ Search budget exhausted: ${sessionTotalSearches}/${MAX_SEARCHES_PER_SESSION} searches used this session. The information you need should already be in previous search results. Stop searching and use those results to proceed with your task.` }],
+          content: [{ type: "text", text: "Web search unavailable: No search provider is configured. Set SEARXNG_BASE_URL for local/self-hosted SearXNG first, or configure hosted fallback keys TAVILY_API_KEY, BRAVE_API_KEY, or OLLAMA_API_KEY." }],
           isError: true,
-          details: { errorKind: "budget_exhausted", error: `Session search budget exhausted (${MAX_SEARCHES_PER_SESSION})` } satisfies Partial<SearchDetails>,
+          details: { errorKind: "auth_error", error: "No search provider configured" } satisfies Partial<SearchDetails>,
         };
       }
 
@@ -476,9 +469,6 @@ export function registerSearchTool(pi: ExtensionAPI) {
         consecutiveDupeCount = 1;
       }
 
-      // Count every search that passes the guards toward the session budget.
-      sessionTotalSearches++;
-
       const cached = searchCache.get(cacheKey);
 
       if (cached) {
@@ -524,6 +514,7 @@ export function registerSearchTool(pi: ExtensionAPI) {
           correctedQuery: cached.correctedQuery,
           moreResultsAvailable: cached.moreResultsAvailable,
           provider,
+          ...(resolution.notice ? { providerNotice: resolution.notice } : {}),
         };
 
         return { content: [{ type: "text", text: content }], details };
@@ -661,11 +652,27 @@ export function registerSearchTool(pi: ExtensionAPI) {
           correctedQuery: searchResult.correctedQuery,
           moreResultsAvailable: searchResult.moreResultsAvailable,
           provider,
+          ...(resolution.notice ? { providerNotice: resolution.notice } : {}),
         };
 
         return { content: [{ type: "text", text: content }], details };
       } catch (error) {
         const classified = classifyError(error);
+        if (provider === "searxng") {
+          const searxngGuidance = "SearXNG search failed. Check SEARXNG_BASE_URL, confirm the instance is reachable, and ensure JSON output is enabled for /search?format=json. Hosted providers are not used when SearXNG is selected or preferred.";
+          return {
+            content: [{ type: "text", text: searxngGuidance }],
+            details: {
+              errorKind: classified.kind,
+              error: classified.message,
+              retryAfterMs: classified.retryAfterMs,
+              query: params.query,
+              provider,
+            } satisfies Partial<SearchDetails>,
+            isError: true,
+          };
+        }
+
         return {
           content: [{ type: "text", text: `Search failed: ${classified.message}` }],
           details: {

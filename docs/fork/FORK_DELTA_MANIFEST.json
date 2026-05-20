@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "updated": "2026-05-19",
+  "purpose": "Machine-readable fork delta manifest for recurring upstream sync impact analysis.",
+  "preserve_paths": [
+    ".planning/**",
+    "docs/fork/**",
+    "AGENTS.md"
+  ],
+  "baseline_rules": [
+    "Local sync work must start from a clean sync branch or worktree created from the fork integration branch.",
+    "The root checkout is not the upstream merge target when it has active local work.",
+    "Fork-owned planning and fork documentation are preserved even when upstream does not carry them.",
+    "Line endings are LF by default; local git config should use core.autocrlf=false and core.eol=lf.",
+    "Hosted providers remain explicit compatibility paths unless a later plan intentionally removes them."
+  ],
+  "deltas": [
+    {
+      "id": "searxng-first-search",
+      "name": "SearXNG-first search provider policy",
+      "owner_phase": "Phase 2",
+      "owned_paths": [
+        "src/resources/extensions/search-the-web/provider.ts",
+        "src/resources/extensions/search-the-web/command-search-provider.ts",
+        "src/resources/extensions/search-the-web/tool-search.ts",
+        "src/resources/extensions/search-the-web/searxng.ts",
+        "src/tests/provider.test.ts",
+        "src/tests/search-provider-command.test.ts",
+        "src/tests/search-searxng.test.ts",
+        "src/tests/search-tavily.test.ts"
+      ],
+      "upstream_touchpoints": [
+        "search provider resolution",
+        "provider preference commands",
+        "hosted provider environment handling",
+        "search request construction"
+      ],
+      "preserve_rules": [
+        "Configured SEARXNG_BASE_URL wins in auto mode.",
+        "Explicit Tavily, Brave, and Ollama Cloud choices remain compatibility paths.",
+        "Configured but broken SearXNG fails with setup guidance instead of silently falling back to hosted search."
+      ],
+      "required_tests": [
+        "src/tests/provider.test.ts",
+        "src/tests/search-provider-command.test.ts",
+        "src/tests/search-searxng.test.ts",
+        "src/tests/search-tavily.test.ts"
+      ]
+    },
+    {
+      "id": "local-search-and-read",
+      "name": "Local search-and-read composition",
+      "owner_phase": "Phase 3",
+      "owned_paths": [
+        "src/resources/extensions/search-the-web/tool-llm-context.ts",
+        "src/resources/extensions/search-the-web/provider.ts",
+        "src/resources/extensions/search-the-web/tool-fetch-page.ts",
+        "src/resources/extensions/search-the-web/format.ts",
+        "src/tests/provider.test.ts",
+        "src/tests/llm-context-searxng.test.ts",
+        "src/tests/llm-context-tavily.test.ts"
+      ],
+      "upstream_touchpoints": [
+        "search_and_read provider selection",
+        "result formatting",
+        "budgeting and ranking",
+        "page extraction sharing",
+        "hosted context APIs"
+      ],
+      "preserve_rules": [
+        "Auto mode uses SearXNG-backed local composition when SEARXNG_BASE_URL is configured.",
+        "Explicit Brave and Tavily hosted compatibility remains available when selected and credentialed.",
+        "Private or internal result URLs are skipped before extraction dispatch."
+      ],
+      "required_tests": [
+        "src/tests/provider.test.ts",
+        "src/tests/llm-context-searxng.test.ts",
+        "src/tests/llm-context-tavily.test.ts"
+      ]
+    },
+    {
+      "id": "neuledge-docs-backend",
+      "name": "Neuledge documentation context backend",
+      "owner_phase": "Phase 4",
+      "owned_paths": [
+        "src/resources/extensions/context7/backend.ts",
+        "src/resources/extensions/context7/context7-backend.ts",
+        "src/resources/extensions/context7/neuledge-backend.ts",
+        "src/resources/extensions/context7/format.ts",
+        "src/resources/extensions/context7/index.ts",
+        "src/resources/extensions/context7/command-docs-backend.ts",
+        "src/resources/extensions/gsd/commands-config.ts",
+        "src/resources/extensions/gsd/key-manager.ts",
+        "src/tests/docs-backend-provider.test.ts",
+        "src/tests/docs-neuledge.test.ts",
+        "src/tests/docs-context7-compat.test.ts"
+      ],
+      "upstream_touchpoints": [
+        "Context7 extension assumptions",
+        "resolve_library tool contract",
+        "get_library_docs tool contract",
+        "docs backend setup surfaces"
+      ],
+      "preserve_rules": [
+        "Configured Neuledge wins in documentation backend auto mode.",
+        "Explicit Neuledge failure does not fall back to hosted Context7.",
+        "Context7 remains an explicit hosted compatibility backend."
+      ],
+      "required_tests": [
+        "src/tests/docs-backend-provider.test.ts",
+        "src/tests/docs-neuledge.test.ts",
+        "src/tests/docs-context7-compat.test.ts"
+      ]
+    },
+    {
+      "id": "self-hosted-page-extraction",
+      "name": "Self-hosted and direct page extraction",
+      "owner_phase": "Phase 5",
+      "owned_paths": [
+        "src/resources/extensions/search-the-web/page-extraction-provider.ts",
+        "src/resources/extensions/search-the-web/tool-fetch-page.ts",
+        "src/resources/extensions/search-the-web/tool-llm-context.ts",
+        "src/resources/extensions/gsd/key-manager.ts",
+        "src/resources/extensions/gsd/commands-config.ts",
+        "src/tests/fetch-page-provider.test.ts",
+        "src/tests/llm-context-searxng.test.ts",
+        "src/tests/url-utils.test.ts"
+      ],
+      "upstream_touchpoints": [
+        "hosted Jina behavior",
+        "Ollama Cloud fetch behavior",
+        "direct extraction",
+        "SSRF and private URL checks"
+      ],
+      "preserve_rules": [
+        "Auto mode prefers self-hosted Jina Reader when JINA_BASE_URL is configured.",
+        "Auto mode uses direct local extraction when no self-hosted reader is configured.",
+        "Hosted Jina and Ollama Cloud fetch are explicit compatibility choices only.",
+        "Private and internal URL blocking happens before any provider dispatch."
+      ],
+      "required_tests": [
+        "src/tests/fetch-page-provider.test.ts",
+        "src/tests/llm-context-searxng.test.ts",
+        "src/tests/url-utils.test.ts"
+      ]
+    },
+    {
+      "id": "local-first-onboarding-provider-ux",
+      "name": "Local-first onboarding and provider UX",
+      "owner_phase": "Phase 6",
+      "owned_paths": [
+        "src/local-first-setup.ts",
+        "src/onboarding.ts",
+        "src/wizard.ts",
+        "src/web/onboarding-service.ts",
+        "web/app/api/onboarding/route.ts",
+        "web/components/gsd/onboarding/step-optional.tsx",
+        "src/resources/extensions/gsd/key-manager.ts",
+        "src/resources/extensions/gsd/doctor-providers.ts",
+        "src/resources/extensions/gsd/commands-config.ts",
+        "src/welcome-screen.ts",
+        "src/tests/onboarding-local-first.test.ts",
+        "src/tests/web-onboarding-contract.test.ts",
+        "src/tests/integration/web-onboarding-presentation.test.ts",
+        "src/tests/integration/web-mode-onboarding.test.ts",
+        "src/resources/extensions/gsd/tests/key-manager.test.ts",
+        "src/resources/extensions/gsd/tests/doctor-providers.test.ts",
+        "src/tests/welcome-screen.test.ts"
+      ],
+      "upstream_touchpoints": [
+        "setup catalogs",
+        "key manager labels",
+        "welcome and status text",
+        "local model configuration",
+        "web onboarding flow"
+      ],
+      "preserve_rules": [
+        "Local model setup is presented before hosted providers.",
+        "SearXNG local, Neuledge local, and Jina self-hosted setup remain visible service configuration.",
+        "custom-openai local model setup can satisfy required web onboarding.",
+        "Hosted providers stay compatible and explicit."
+      ],
+      "required_tests": [
+        "src/tests/onboarding-local-first.test.ts",
+        "src/tests/web-onboarding-contract.test.ts",
+        "src/tests/integration/web-onboarding-presentation.test.ts",
+        "src/tests/integration/web-mode-onboarding.test.ts",
+        "src/resources/extensions/gsd/tests/key-manager.test.ts",
+        "src/resources/extensions/gsd/tests/doctor-providers.test.ts",
+        "src/tests/welcome-screen.test.ts"
+      ]
+    },
+    {
+      "id": "fork-planning-and-docs",
+      "name": "Fork planning and maintenance documentation",
+      "owner_phase": "Phases 1 and 7",
+      "owned_paths": [
+        "AGENTS.md",
+        ".planning/**",
+        "docs/fork/LOCAL_FIRST_POLICY.md",
+        "docs/fork/CLOUD_DEPENDENCY_INVENTORY.md",
+        "docs/fork/UPSTREAM_MERGE_STRATEGY.md",
+        "docs/fork/FORK_MAINTENANCE.md",
+        "docs/fork/FORK_DELTA_MANIFEST.json",
+        "docs/fork/archive/invalid-generated-roadmap-2026-05-12/README.md"
+      ],
+      "upstream_touchpoints": [
+        "upstream repository documentation layout",
+        "planning directory absence upstream",
+        "agent instruction file conventions"
+      ],
+      "preserve_rules": [
+        "Fork planning artifacts are retained across upstream merges.",
+        "Fork docs are authoritative for local-first policy and maintenance.",
+        "Upstream absence of .planning or docs/fork is not a deletion request."
+      ],
+      "required_tests": [
+        "scripts/fork-sync/impact-report.mjs",
+        "scripts/fork-sync/verify-local-first.sh --dry-run",
+        "src/tests/secret-scan.test.ts"
+      ]
+    }
+  ]
+}

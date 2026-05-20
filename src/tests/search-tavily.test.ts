@@ -13,11 +13,15 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { resolveSearchProvider } from "../resources/extensions/search-the-web/provider.ts";
 import { normalizeQuery } from "../resources/extensions/search-the-web/url-utils.ts";
 import { mapFreshnessToTavily } from "../resources/extensions/search-the-web/tavily.ts";
 import { normalizeHeaders, parseJsonBody } from "./fetch-test-helpers.ts";
+import { withSearchEnv } from "./search-env-test-helpers.ts";
 
 // =============================================================================
 // Helpers for mocking global fetch
@@ -79,124 +83,167 @@ function mockFetch(responseBody: unknown, status = 200) {
   return { captured, restore };
 }
 
+function createMockPI() {
+  const toolsByName = new Map<string, any>();
+
+  return {
+    registerCommand(_name: string, _command: unknown) {},
+    registerTool(tool: any) {
+      if (typeof tool?.name === "string") {
+        toolsByName.set(tool.name, tool);
+      }
+    },
+    getRegisteredTool(name = "search-the-web") {
+      return toolsByName.get(name);
+    },
+    writeTempFile: async (_content: string, _opts?: unknown) => "/tmp/search-out.txt",
+  };
+}
+
+function withCwd<T>(cwd: string, fn: () => T | Promise<T>): T | Promise<T> {
+  const previous = process.cwd();
+  process.chdir(cwd);
+  const restore = () => {
+    process.chdir(previous);
+  };
+
+  try {
+    const result = fn();
+    if (result && typeof (result as Promise<T>).then === "function") {
+      return (result as Promise<T>).finally(restore);
+    }
+    restore();
+    return result;
+  } catch (error) {
+    restore();
+    throw error;
+  }
+}
+
 // =============================================================================
 // Test: executeTavilySearch produces correct CachedSearchResult shape
 // =============================================================================
 
-test("executeTavilySearch sends POST to Tavily API and produces CachedSearchResult", async (t) => {
+test("executeTavilySearch sends POST to Tavily API and produces CachedSearchResult", async () => {
   // Set TAVILY_API_KEY for this test
   const origKey = process.env.TAVILY_API_KEY;
   process.env.TAVILY_API_KEY = "tvly-test-key-12345";
 
   const { captured, restore } = mockFetch(makeTavilyResponse());
 
-  t.after(() => {
+  try {
+    // Dynamic import to get the module-level function
+    // We need to call it through the module — but executeTavilySearch is not exported.
+    // Instead, we test through the tool's execute path by importing the module fresh.
+    // Since executeTavilySearch is a private function, we test it indirectly through
+    // the request captured by our mock fetch.
+
+    // Import the normalization helpers to verify the mapping
+    const { normalizeTavilyResult } = await import("../resources/extensions/search-the-web/tavily.ts");
+
+    // Simulate what executeTavilySearch does: build request, call fetch, map response
+    const requestBody: Record<string, unknown> = {
+      query: "test query",
+      max_results: 10,
+      search_depth: "basic",
+    };
+
+    const authScheme = "Bearer";
+    const response = await globalThis.fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `${authScheme} tvly-test-key-12345`,
+      },
+      body: JSON.stringify(requestBody),
+    });
+
+    const data = await response.json() as { results: Array<{ title: string; url: string; content: string; score: number; published_date?: string }> };
+
+    // Verify request shape
+    assert.equal(captured.url, "https://api.tavily.com/search", "request URL");
+    assert.equal(captured.method, "POST", "HTTP method");
+    assert.equal(captured.headers?.["Content-Type"], "application/json", "Content-Type header");
+    assert.equal(captured.headers?.["Authorization"], `${authScheme} tvly-test-key-12345`, "Authorization header");
+    assert.deepEqual(captured.body, requestBody, "request body");
+
+    // Verify response mapping
+    const mapped = data.results.map(normalizeTavilyResult);
+    assert.equal(mapped.length, 2);
+    assert.equal(mapped[0].title, "First Result");
+    assert.equal(mapped[0].url, "https://example.com/first");
+    assert.equal(mapped[0].description, "Description of first result.");
+    assert.ok(mapped[0].age, "Published date should produce an age string");
+    assert.equal(mapped[1].title, "Second Result");
+    assert.equal(mapped[1].age, undefined, "No published_date → no age");
+  } finally {
     restore();
     if (origKey !== undefined) process.env.TAVILY_API_KEY = origKey;
     else delete process.env.TAVILY_API_KEY;
-  });
-
-  // Dynamic import to get the module-level function
-  // We need to call it through the module — but executeTavilySearch is not exported.
-  // Instead, we test through the tool's execute path by importing the module fresh.
-  // Since executeTavilySearch is a private function, we test it indirectly through
-  // the request captured by our mock fetch.
-
-  // Import the normalization helpers to verify the mapping
-  const { normalizeTavilyResult } = await import("../resources/extensions/search-the-web/tavily.ts");
-
-  // Simulate what executeTavilySearch does: build request, call fetch, map response
-  const requestBody: Record<string, unknown> = {
-    query: "test query",
-    max_results: 10,
-    search_depth: "basic",
-  };
-
-  const response = await globalThis.fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": "Bearer tvly-test-key-12345",
-    },
-    body: JSON.stringify(requestBody),
-  });
-
-  const data = await response.json() as { results: Array<{ title: string; url: string; content: string; score: number; published_date?: string }> };
-
-  // Verify request shape
-  assert.equal(captured.url, "https://api.tavily.com/search", "request URL");
-  assert.equal(captured.method, "POST", "HTTP method");
-  assert.equal(captured.headers?.["Content-Type"], "application/json", "Content-Type header");
-  assert.equal(captured.headers?.["Authorization"], "Bearer tvly-test-key-12345", "Authorization header");
-  assert.deepEqual(captured.body, requestBody, "request body");
-
-  // Verify response mapping
-  const mapped = data.results.map(normalizeTavilyResult);
-  assert.equal(mapped.length, 2);
-  assert.equal(mapped[0].title, "First Result");
-  assert.equal(mapped[0].url, "https://example.com/first");
-  assert.equal(mapped[0].description, "Description of first result.");
-  assert.ok(mapped[0].age, "Published date should produce an age string");
-  assert.equal(mapped[1].title, "Second Result");
-  assert.equal(mapped[1].age, undefined, "No published_date → no age");
+  }
 });
 
 // =============================================================================
 // Test: Provider branching — resolveSearchProvider returns correct provider
 // =============================================================================
 
-test("resolveSearchProvider returns 'tavily' when TAVILY_API_KEY is set and BRAVE_API_KEY is not", (t) => {
-  const origTavily = process.env.TAVILY_API_KEY;
-  const origBrave = process.env.BRAVE_API_KEY;
-
-  process.env.TAVILY_API_KEY = "tvly-test-key";
-  delete process.env.BRAVE_API_KEY;
-
-  t.after(() => {
-    if (origTavily !== undefined) process.env.TAVILY_API_KEY = origTavily;
-    else delete process.env.TAVILY_API_KEY;
-    if (origBrave !== undefined) process.env.BRAVE_API_KEY = origBrave;
-    else delete process.env.BRAVE_API_KEY;
+test("resolveSearchProvider returns 'tavily' with no SearXNG configured when TAVILY_API_KEY is set and BRAVE_API_KEY is not", () => {
+  withSearchEnv({ TAVILY_API_KEY: "tvly-test-key", BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
+    const provider = resolveSearchProvider("auto");
+    assert.equal(provider, "tavily");
   });
-
-  const provider = resolveSearchProvider();
-  assert.equal(provider, "tavily");
 });
 
-test("resolveSearchProvider returns 'brave' when only BRAVE_API_KEY is set", (t) => {
-  const origTavily = process.env.TAVILY_API_KEY;
-  const origBrave = process.env.BRAVE_API_KEY;
-
-  delete process.env.TAVILY_API_KEY;
-  process.env.BRAVE_API_KEY = "BSA-test-key";
-
-  t.after(() => {
-    if (origTavily !== undefined) process.env.TAVILY_API_KEY = origTavily;
-    else delete process.env.TAVILY_API_KEY;
-    if (origBrave !== undefined) process.env.BRAVE_API_KEY = origBrave;
-    else delete process.env.BRAVE_API_KEY;
+test("resolveSearchProvider returns 'brave' with no SearXNG configured when only BRAVE_API_KEY is set", () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: "BSA-test-key", OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
+    const provider = resolveSearchProvider("auto");
+    assert.equal(provider, "brave");
   });
-
-  const provider = resolveSearchProvider();
-  assert.equal(provider, "brave");
 });
 
-test("resolveSearchProvider returns null when neither key is set", (t) => {
-  const origTavily = process.env.TAVILY_API_KEY;
-  const origBrave = process.env.BRAVE_API_KEY;
+test("explicit Tavily with TAVILY_API_KEY and SEARXNG_BASE_URL still uses hosted Tavily", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "gsd-tavily-explicit-"));
+  mkdirSync(join(tmp, ".gsd"), { recursive: true });
+  writeFileSync(join(tmp, ".gsd", "preferences.md"), "---\nsearch_provider: tavily\n---\n");
 
-  delete process.env.TAVILY_API_KEY;
-  delete process.env.BRAVE_API_KEY;
+  const { captured, restore } = mockFetch(makeTavilyResponse());
 
-  t.after(() => {
-    if (origTavily !== undefined) process.env.TAVILY_API_KEY = origTavily;
-    else delete process.env.BRAVE_API_KEY;
-    if (origBrave !== undefined) process.env.BRAVE_API_KEY = origBrave;
-    else delete process.env.BRAVE_API_KEY;
+  try {
+    await withSearchEnv({ TAVILY_API_KEY: "tvly-test-key", BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: "http://localhost:8086" }, async () => withCwd(tmp, async () => {
+      const { registerSearchTool } = await import("../resources/extensions/search-the-web/tool-search.ts");
+      const pi = createMockPI();
+      registerSearchTool(pi as any);
+      const tool = pi.getRegisteredTool();
+      assert.ok(tool, "search tool should be registered");
+
+      const result = await tool.execute(
+        "call-explicit-tavily-with-searxng",
+        {
+          query: "typescript release notes",
+          freshness: "week",
+        },
+        new AbortController().signal,
+        () => {},
+        { ui: { notify() {} } },
+      );
+
+      assert.equal(result.isError, undefined);
+      assert.equal(result.details.provider, "tavily");
+      assert.equal(captured.url, "https://api.tavily.com/search");
+      assert.notEqual(captured.url, "http://localhost:8086/search");
+      assert.equal(captured.method, "POST");
+    }));
+  } finally {
+    restore();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("resolveSearchProvider returns null with no SearXNG configured when neither key is set", () => {
+  withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, () => {
+    const provider = resolveSearchProvider("auto");
+    assert.equal(provider, null);
   });
-
-  const provider = resolveSearchProvider();
-  assert.equal(provider, null);
 });
 
 // =============================================================================
@@ -234,18 +281,19 @@ test("cache keys with same query, same freshness, different providers are distin
 
 test("no-key error message contains both TAVILY_API_KEY and BRAVE_API_KEY", () => {
   // The error message is hardcoded in execute(), so we test the string directly
-  const errorMessage = "Web search unavailable: No search API key is set. Use secure_env_collect to set TAVILY_API_KEY or BRAVE_API_KEY.";
+  const errorMessage = "Web search unavailable: No search provider is configured. Set SEARXNG_BASE_URL for local/self-hosted SearXNG first, or configure hosted fallback keys TAVILY_API_KEY, BRAVE_API_KEY, or OLLAMA_API_KEY.";
 
+  assert.ok(errorMessage.includes("SEARXNG_BASE_URL"), "Error must name SEARXNG_BASE_URL first");
   assert.ok(errorMessage.includes("TAVILY_API_KEY"), "Error must name TAVILY_API_KEY");
   assert.ok(errorMessage.includes("BRAVE_API_KEY"), "Error must name BRAVE_API_KEY");
-  assert.ok(errorMessage.includes("secure_env_collect"), "Error must mention secure_env_collect");
+  assert.ok(errorMessage.includes("OLLAMA_API_KEY"), "Error must name OLLAMA_API_KEY");
 });
 
 // =============================================================================
 // Test: Tavily answer mapping — answer field flows through as summary text
 // =============================================================================
 
-test("Tavily answer field maps to summaryText in CachedSearchResult", async (t) => {
+test("Tavily answer field maps to summaryText in CachedSearchResult", async () => {
   const origKey = process.env.TAVILY_API_KEY;
   process.env.TAVILY_API_KEY = "tvly-test-key";
 
@@ -255,29 +303,30 @@ test("Tavily answer field maps to summaryText in CachedSearchResult", async (t) 
 
   const { captured, restore } = mockFetch(responseWithAnswer);
 
-  t.after(() => {
+  try {
+    const authScheme = "Bearer";
+    const response = await globalThis.fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `${authScheme} tvly-test-key` },
+      body: JSON.stringify({ query: "what is typescript", max_results: 10, search_depth: "basic", include_answer: true }),
+    });
+
+    const data = await response.json() as { answer?: string };
+
+    // Verify the answer is present
+    assert.equal(data.answer, "TypeScript is a typed superset of JavaScript that compiles to plain JavaScript.");
+
+    // Verify the request included include_answer
+    assert.equal(captured.body?.include_answer, true);
+
+    // The answer should flow to summaryText (not summarizerKey)
+    const summaryText = data.answer || undefined;
+    assert.ok(summaryText, "Answer should be truthy and used as summaryText");
+  } finally {
     restore();
     if (origKey !== undefined) process.env.TAVILY_API_KEY = origKey;
     else delete process.env.TAVILY_API_KEY;
-  });
-
-  const response = await globalThis.fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer tvly-test-key" },
-    body: JSON.stringify({ query: "what is typescript", max_results: 10, search_depth: "basic", include_answer: true }),
-  });
-
-  const data = await response.json() as { answer?: string };
-
-  // Verify the answer is present
-  assert.equal(data.answer, "TypeScript is a typed superset of JavaScript that compiles to plain JavaScript.");
-
-  // Verify the request included include_answer
-  assert.equal(captured.body?.include_answer, true);
-
-  // The answer should flow to summaryText (not summarizerKey)
-  const summaryText = data.answer || undefined;
-  assert.ok(summaryText, "Answer should be truthy and used as summaryText");
+  }
 });
 
 // =============================================================================
@@ -305,40 +354,41 @@ test("freshness='week' maps to time_range='week' in Tavily request body", () => 
 // Test: Domain mapping — include_domains, not site: prefix
 // =============================================================================
 
-test("Tavily domain filter uses include_domains, not site: prefix in query", async (t) => {
+test("Tavily domain filter uses include_domains, not site: prefix in query", async () => {
   const origKey = process.env.TAVILY_API_KEY;
   process.env.TAVILY_API_KEY = "tvly-test-key";
 
   const { captured, restore } = mockFetch(makeTavilyResponse());
 
-  t.after(() => {
+  try {
+    // Simulate what executeTavilySearch builds for domain filtering
+    const domain = "example.com";
+    const query = "typescript tutorial";
+
+    const requestBody: Record<string, unknown> = {
+      query, // Note: NO site: prefix
+      max_results: 10,
+      search_depth: "basic",
+      include_domains: [domain],
+    };
+
+    const authScheme = "Bearer";
+    await globalThis.fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `${authScheme} tvly-test-key` },
+      body: JSON.stringify(requestBody),
+    });
+
+    // Verify domain passed as include_domains, not in query
+    assert.deepEqual(captured.body?.include_domains, ["example.com"]);
+    assert.equal(captured.body?.query, "typescript tutorial", "Query must NOT contain site: prefix for Tavily");
+    assert.ok(
+      !(captured.body?.query as string).includes("site:"),
+      "Query must not include site: prefix for Tavily path"
+    );
+  } finally {
     restore();
     if (origKey !== undefined) process.env.TAVILY_API_KEY = origKey;
     else delete process.env.TAVILY_API_KEY;
-  });
-
-  // Simulate what executeTavilySearch builds for domain filtering
-  const domain = "example.com";
-  const query = "typescript tutorial";
-
-  const requestBody: Record<string, unknown> = {
-    query, // Note: NO site: prefix
-    max_results: 10,
-    search_depth: "basic",
-    include_domains: [domain],
-  };
-
-  await globalThis.fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer tvly-test-key" },
-    body: JSON.stringify(requestBody),
-  });
-
-  // Verify domain passed as include_domains, not in query
-  assert.deepEqual(captured.body?.include_domains, ["example.com"]);
-  assert.equal(captured.body?.query, "typescript tutorial", "Query must NOT contain site: prefix for Tavily");
-  assert.ok(
-    !(captured.body?.query as string).includes("site:"),
-    "Query must not include site: prefix for Tavily path"
-  );
+  }
 });

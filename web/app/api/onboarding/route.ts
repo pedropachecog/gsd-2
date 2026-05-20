@@ -11,6 +11,7 @@ type OnboardingAction =
   | { action: "discover_providers" }
   | { action: "recheck" }
   | { action: "save_api_key"; providerId: string; apiKey: string }
+  | { action: "save_service_config"; serviceId: string; value: string; modelId?: string; apiKey?: string }
   | { action: "start_provider_flow"; providerId: string }
   | { action: "continue_provider_flow"; flowId: string; input: string }
   | { action: "cancel_provider_flow"; flowId: string }
@@ -93,6 +94,25 @@ export async function POST(request: Request): Promise<Response> {
             headers: noStoreHeaders(),
           },
         );
+      }
+      case "save_service_config": {
+        try {
+          const onboarding = await onboardingService.saveServiceConfig({
+            id: payload.serviceId,
+            value: payload.value,
+            modelId: payload.modelId,
+            apiKey: payload.apiKey,
+          });
+          return Response.json(
+            { onboarding },
+            {
+              status: 200,
+              headers: noStoreHeaders(),
+            },
+          );
+        } catch (error) {
+          return errorResponse(422, error, await onboardingService.getState());
+        }
       }
       case "start_provider_flow": {
         const onboarding = await onboardingService.startProviderFlow(payload.providerId);

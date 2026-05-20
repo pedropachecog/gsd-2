@@ -12,46 +12,24 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { withSearchEnv } from './search-env-test-helpers.ts'
 
 // ─── Helpers (reused from provider.test.ts pattern) ────────────────────────
 
-function withEnv(
-  vars: Record<string, string | undefined>,
-  fn: () => void | Promise<void>,
-): void | Promise<void> {
-  const originals: Record<string, string | undefined> = {}
-  for (const key of Object.keys(vars)) {
-    originals[key] = process.env[key]
-    if (vars[key] === undefined) {
-      delete process.env[key]
-    } else {
-      process.env[key] = vars[key]
-    }
-  }
-  const restore = () => {
-    for (const key of Object.keys(originals)) {
-      if (originals[key] === undefined) {
-        delete process.env[key]
-      } else {
-        process.env[key] = originals[key]
-      }
-    }
-  }
+const ORIGINAL_GSD_HOME = process.env.GSD_HOME
+const TEST_GSD_HOME = mkdtempSync(join(tmpdir(), 'gsd-cmd-home-'))
+mkdirSync(join(TEST_GSD_HOME, 'agent'), { recursive: true })
+// Sets temporary GSD_HOME before dynamically importing command/provider modules.
+process.env.GSD_HOME = TEST_GSD_HOME
 
-  try {
-    const result = fn()
-    if (result && typeof (result as Promise<void>).then === 'function') {
-      return (result as Promise<void>).finally(restore)
-    }
-    restore()
-  } catch (error) {
-    restore()
-    throw error
-  }
-}
+test.after(() => {
+  if (ORIGINAL_GSD_HOME === undefined) delete process.env.GSD_HOME
+  else process.env.GSD_HOME = ORIGINAL_GSD_HOME
+  rmSync(TEST_GSD_HOME, { recursive: true, force: true })
+})
 
 function makeTmpAuth(data: Record<string, unknown> = {}): { authPath: string; cleanup: () => void } {
   const tmp = mkdtempSync(join(tmpdir(), 'gsd-cmd-test-'))
@@ -127,94 +105,109 @@ async function loadCommand(): Promise<CapturedCommand> {
 // 1. Direct arg — tavily
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('direct arg "tavily" sets preference and notifies', async (t) => {
+test('direct arg "tavily" sets preference and notifies', async () => {
   const { setSearchProviderPreference, getSearchProviderPreference } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
   const cmd = await loadCommand()
   const { authPath, cleanup } = makeTmpAuth()
 
-  t.after(() => { cleanup() });
+  try {
+    await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
+      // Pre-set to auto so we can verify the change
+      setSearchProviderPreference('auto', authPath)
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
-    // Pre-set to auto so we can verify the change
-    setSearchProviderPreference('auto', authPath)
+      const ctx = makeMockCtx()
+      await cmd.handler('tavily', ctx)
 
-    const ctx = makeMockCtx()
-    await cmd.handler('tavily', ctx)
+      // No select UI shown
+      assert.equal(ctx.ui.selectCalls.length, 0, 'should not show select UI for direct arg')
 
-    // No select UI shown
-    assert.equal(ctx.ui.selectCalls.length, 0, 'should not show select UI for direct arg')
-
-    // Notification sent
-    assert.equal(ctx.ui.notifyCalls.length, 1, 'should notify once')
-    assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to tavily/, 'notification should confirm provider set')
-    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/, 'notification should show effective provider')
-  })
+      // Notification sent
+      assert.equal(ctx.ui.notifyCalls.length, 1, 'should notify once')
+      assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to tavily/, 'notification should confirm provider set')
+      assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/, 'notification should show effective provider')
+    })
+  } finally {
+    cleanup()
+  }
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 2. Direct arg — brave
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('direct arg "brave" sets preference and notifies', async (t) => {
+test('direct arg "brave" sets preference and notifies', async () => {
   const cmd = await loadCommand()
   const { authPath, cleanup } = makeTmpAuth()
 
-  t.after(() => { cleanup() });
+  try {
+    await withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: 'BSA-test' }, async () => {
+      const ctx = makeMockCtx()
+      await cmd.handler('brave', ctx)
 
-  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: 'BSA-test' }, async () => {
-    const ctx = makeMockCtx()
-    await cmd.handler('brave', ctx)
-
-    assert.equal(ctx.ui.selectCalls.length, 0)
-    assert.equal(ctx.ui.notifyCalls.length, 1)
-    assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to brave/)
-    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: brave/)
-  })
+      assert.equal(ctx.ui.selectCalls.length, 0)
+      assert.equal(ctx.ui.notifyCalls.length, 1)
+      assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to brave/)
+      assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: brave/)
+    })
+  } finally {
+    cleanup()
+  }
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 3. Direct arg — searxng
+// 3. Direct arg — auto
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('direct arg "searxng" sets preference and notifies', async (t) => {
+test('direct arg "searxng" sets preference and notifies', async () => {
   const cmd = await loadCommand()
   const { authPath, cleanup } = makeTmpAuth()
 
-  t.after(() => { cleanup() });
+  try {
+    await withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
+      const ctx = makeMockCtx()
+      await cmd.handler('searxng', ctx)
 
-  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
-    const ctx = makeMockCtx()
-    await cmd.handler('searxng', ctx)
-
-    assert.equal(ctx.ui.selectCalls.length, 0)
-    assert.equal(ctx.ui.notifyCalls.length, 1)
-    assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to searxng/)
-    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: searxng/)
-  })
+      assert.equal(ctx.ui.selectCalls.length, 0)
+      assert.equal(ctx.ui.notifyCalls.length, 1)
+      assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to searxng/)
+      assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: searxng/)
+    })
+  } finally {
+    cleanup()
+  }
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 4. Direct arg — auto
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('direct arg "auto" sets preference and notifies', async (t) => {
+test('direct arg "auto" uses Tavily when no SearXNG is configured and Tavily credential exists', async () => {
   const cmd = await loadCommand()
   const { authPath, cleanup } = makeTmpAuth()
 
-  t.after(() => { cleanup() });
+  try {
+    await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
+      const ctx = makeMockCtx()
+      await cmd.handler('auto', ctx)
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test' }, async () => {
-    const ctx = makeMockCtx()
-    await cmd.handler('auto', ctx)
+      assert.equal(ctx.ui.selectCalls.length, 0)
+      assert.equal(ctx.ui.notifyCalls.length, 1)
+      assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to auto/)
+      assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/)
+    })
+  } finally {
+    cleanup()
+  }
+})
 
-    assert.equal(ctx.ui.selectCalls.length, 0)
-    assert.equal(ctx.ui.notifyCalls.length, 1)
-    assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to auto/)
-    // auto with both keys → tavily
-    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/)
-  })
+test('command description contains auto is local-first', async () => {
+  const cmd = await loadCommand()
+  assert.equal(
+    cmd.description,
+    'Switch search provider (auto is local-first: SearXNG via SEARXNG_BASE_URL, then hosted Tavily, Brave, or Ollama Cloud fallbacks)',
+  )
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -224,8 +217,8 @@ test('direct arg "auto" sets preference and notifies', async (t) => {
 test('no arg shows select UI with 4 providers plus auto, user picks brave', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
-    const ctx = makeMockCtx('brave (key: ✓)')
+  await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
+    const ctx = makeMockCtx('brave (hosted fallback, key: ✓)')
     await cmd.handler('', ctx)
 
     // Select UI shown
@@ -233,10 +226,10 @@ test('no arg shows select UI with 4 providers plus auto, user picks brave', asyn
     assert.equal(ctx.ui.selectCalls[0].options.length, 5)
 
     // Options show key status
-    assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(key: ✓\)/)
-    assert.match(ctx.ui.selectCalls[0].options[1], /brave \(key: ✓\)/)
-    assert.match(ctx.ui.selectCalls[0].options[2], /ollama \(key:/)
-    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(url: ✓\)/)
+    assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(hosted fallback, key: ✓\)/)
+    assert.match(ctx.ui.selectCalls[0].options[1], /brave \(hosted fallback, key: ✓\)/)
+    assert.match(ctx.ui.selectCalls[0].options[2], /ollama \(hosted fallback, key:/)
+    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(local\/self-hosted, url: ✓\)/)
     assert.equal(ctx.ui.selectCalls[0].options[4], 'auto')
 
     // Title shows current preference
@@ -252,27 +245,29 @@ test('no arg shows select UI with 4 providers plus auto, user picks brave', asyn
 // 6. Cancel (select returns undefined) — no side effects
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('cancel (select returns undefined) produces no side effects', async (t) => {
+test('cancel (select returns undefined) produces no side effects', async () => {
   const { getSearchProviderPreference, setSearchProviderPreference } = await import(
     '../resources/extensions/search-the-web/provider.ts'
   )
   const cmd = await loadCommand()
   const { authPath, cleanup } = makeTmpAuth()
 
-  t.after(() => { cleanup() });
+  try {
+    await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
+      setSearchProviderPreference('tavily', authPath)
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
-    setSearchProviderPreference('tavily', authPath)
+      // selectReturn = undefined simulates Esc
+      const ctx = makeMockCtx(undefined)
+      await cmd.handler('', ctx)
 
-    // selectReturn = undefined simulates Esc
-    const ctx = makeMockCtx(undefined)
-    await cmd.handler('', ctx)
-
-    // Select was called
-    assert.equal(ctx.ui.selectCalls.length, 1)
-    // No notification (no side effects)
-    assert.equal(ctx.ui.notifyCalls.length, 0, 'cancel should produce no notification')
-  })
+      // Select was called
+      assert.equal(ctx.ui.selectCalls.length, 1)
+      // No notification (no side effects)
+      assert.equal(ctx.ui.notifyCalls.length, 0, 'cancel should produce no notification')
+    })
+  } finally {
+    cleanup()
+  }
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -282,7 +277,7 @@ test('cancel (select returns undefined) produces no side effects', async (t) => 
 test('invalid arg "google" falls back to interactive select', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
     const ctx = makeMockCtx('tavily (key: ✓)')
     await cmd.handler('google', ctx)
 
@@ -300,13 +295,21 @@ test('invalid arg "google" falls back to interactive select', async () => {
 test('tab completion returns all 5 options when prefix is empty', async () => {
   const cmd = await loadCommand()
 
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
     const items = cmd.getArgumentCompletions!('')
     assert.ok(items, 'completions should not be null')
     assert.equal(items!.length, 5)
 
     const values = items!.map((i: any) => i.value)
     assert.deepEqual(values, ['tavily', 'brave', 'ollama', 'searxng', 'auto'])
+    assert.equal(
+      items!.find((i: any) => i.value === 'auto')?.description,
+      'Local-first auto: SearXNG (SEARXNG_BASE_URL) first; hosted fallbacks: Tavily, Brave, Ollama Cloud',
+    )
+    assert.match(items!.find((i: any) => i.value === 'tavily')?.description, /hosted fallback/)
+    assert.match(items!.find((i: any) => i.value === 'brave')?.description, /hosted fallback/)
+    assert.match(items!.find((i: any) => i.value === 'ollama')?.description, /hosted fallback/)
+    assert.match(items!.find((i: any) => i.value === 'searxng')?.description, /local\/self-hosted/)
 
     // Each item has label and description
     assert.ok(items!.every((i: any) => i.label), 'every item should have a label')
@@ -321,7 +324,7 @@ test('tab completion returns all 5 options when prefix is empty', async () => {
 test('tab completion filters by prefix: "t" returns only tavily', async () => {
   const cmd = await loadCommand()
 
-  withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, () => {
+  withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, () => {
     const items = cmd.getArgumentCompletions!('t')
     assert.ok(items)
     assert.equal(items!.length, 1)
@@ -332,7 +335,7 @@ test('tab completion filters by prefix: "t" returns only tavily', async () => {
 test('tab completion filters by prefix: "se" returns only searxng', async () => {
   const cmd = await loadCommand()
 
-  withEnv({ SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
+  withSearchEnv({ SEARXNG_BASE_URL: 'http://localhost:8086' }, () => {
     const items = cmd.getArgumentCompletions!('se')
     assert.ok(items)
     assert.equal(items!.length, 1)
@@ -344,18 +347,34 @@ test('tab completion filters by prefix: "se" returns only searxng', async () => 
 // 10. Notify message includes effective provider from resolveSearchProvider()
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('notify message shows effective provider (fallback case)', async () => {
+test('notify message shows hosted fallback notice when selected provider uses SearXNG', async () => {
   const cmd = await loadCommand()
 
-  // Set to brave but only tavily key exists → effective = tavily (fallback)
-  await withEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: undefined, SEARXNG_BASE_URL: 'http://localhost:8086' }, async () => {
     const ctx = makeMockCtx()
     await cmd.handler('brave', ctx)
 
     assert.equal(ctx.ui.notifyCalls.length, 1)
-    // Set to brave but effective is tavily (fallback)
     assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to brave/)
-    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/)
+    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: searxng/)
+    assert.match(ctx.ui.notifyCalls[0].message, /Selected Brave is unavailable because BRAVE_API_KEY is not set; using SearXNG from SEARXNG_BASE_URL\./)
+  })
+})
+
+test('notify message shows explicit SearXNG setup guidance and effective none', async () => {
+  const cmd = await loadCommand()
+
+  await withSearchEnv({ TAVILY_API_KEY: 'tvly-test', BRAVE_API_KEY: 'BSA-test', OLLAMA_API_KEY: 'ollama-test', SEARXNG_BASE_URL: undefined }, async () => {
+    const ctx = makeMockCtx()
+    await cmd.handler('searxng', ctx)
+
+    assert.equal(ctx.ui.notifyCalls.length, 1)
+    assert.match(ctx.ui.notifyCalls[0].message, /Search provider set to searxng/)
+    assert.match(ctx.ui.notifyCalls[0].message, /Effective provider: none/)
+    assert.match(ctx.ui.notifyCalls[0].message, /SearXNG is selected but SEARXNG_BASE_URL is not set/)
+    assert.doesNotMatch(ctx.ui.notifyCalls[0].message, /Effective provider: tavily/)
+    assert.doesNotMatch(ctx.ui.notifyCalls[0].message, /Effective provider: brave/)
+    assert.doesNotMatch(ctx.ui.notifyCalls[0].message, /Effective provider: ollama/)
   })
 })
 
@@ -366,7 +385,7 @@ test('notify message shows effective provider (fallback case)', async () => {
 test('notify message shows "none" when no API keys available', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
     const ctx = makeMockCtx()
     await cmd.handler('auto', ctx)
 
@@ -382,14 +401,14 @@ test('notify message shows "none" when no API keys available', async () => {
 test('select options show provider unavailability with ✗', async () => {
   const cmd = await loadCommand()
 
-  await withEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
+  await withSearchEnv({ TAVILY_API_KEY: undefined, BRAVE_API_KEY: undefined, OLLAMA_API_KEY: undefined, SEARXNG_BASE_URL: undefined }, async () => {
     const ctx = makeMockCtx('auto')
     await cmd.handler('', ctx)
 
     assert.equal(ctx.ui.selectCalls.length, 1)
-    assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(key: ✗\)/)
-    assert.match(ctx.ui.selectCalls[0].options[1], /brave \(key: ✗\)/)
-    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(url: ✗\)/)
+    assert.match(ctx.ui.selectCalls[0].options[0], /tavily \(hosted fallback, key: ✗\)/)
+    assert.match(ctx.ui.selectCalls[0].options[1], /brave \(hosted fallback, key: ✗\)/)
+    assert.match(ctx.ui.selectCalls[0].options[3], /searxng \(local\/self-hosted, url: ✗\)/)
   })
 })
 

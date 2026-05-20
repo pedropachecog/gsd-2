@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-const { mkdirSync, cpSync } = require('fs');
+const { mkdirSync, cpSync, rmSync } = require('fs');
 const { resolve } = require('path');
 const src = resolve(__dirname, '..', 'packages', 'pi-coding-agent', 'dist', 'modes', 'interactive', 'theme');
-mkdirSync('pkg/dist/modes/interactive/theme', { recursive: true });
-cpSync(src, 'pkg/dist/modes/interactive/theme', { recursive: true });
+const dest = 'pkg/dist/modes/interactive/theme';
+rmSync(dest, { recursive: true, force: true });
+mkdirSync(dest, { recursive: true });
+cpSync(src, dest, { recursive: true });

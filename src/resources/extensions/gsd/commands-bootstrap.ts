@@ -1,4 +1,5 @@
 import { importExtensionModule, type ExtensionAPI, type ExtensionCommandContext } from "@gsd/pi-coding-agent";
+import { VISUAL_BRIEF_MODES } from "../visual-brief/prompts.js";
 
 const TOP_LEVEL_SUBCOMMANDS = [
   { cmd: "help", desc: "Categorized command reference with descriptions" },
@@ -8,6 +9,7 @@ const TOP_LEVEL_SUBCOMMANDS = [
   { cmd: "pause", desc: "Pause auto-mode (preserves state, /gsd auto to resume)" },
   { cmd: "status", desc: "Progress dashboard" },
   { cmd: "visualize", desc: "Open workflow visualizer" },
+  { cmd: "brief", desc: "Generate a visual HTML brief" },
   { cmd: "queue", desc: "Queue and reorder future milestones" },
   { cmd: "quick", desc: "Execute a quick task without full planning overhead" },
   { cmd: "discuss", desc: "Discuss architecture and decisions" },
@@ -22,8 +24,8 @@ const TOP_LEVEL_SUBCOMMANDS = [
   { cmd: "cleanup", desc: "Remove merged branches or snapshots" },
   { cmd: "mode", desc: "Switch workflow mode (solo/team)" },
   { cmd: "prefs", desc: "Manage preferences" },
-  { cmd: "config", desc: "Set API keys for external tools" },
-  { cmd: "keys", desc: "API key manager" },
+  { cmd: "config", desc: "Configure providers and services" },
+  { cmd: "keys", desc: "Manage provider configuration" },
   { cmd: "hooks", desc: "Show configured hooks" },
   { cmd: "run-hook", desc: "Manually trigger a specific hook" },
   { cmd: "skill-health", desc: "Skill lifecycle dashboard" },
@@ -87,6 +89,14 @@ function getGsdArgumentCompletions(prefix: string) {
     ], "next");
   }
 
+  if (parts[0] === "brief" && parts.length <= 2) {
+    return filterStartsWith(
+      partial,
+      VISUAL_BRIEF_MODES.map((mode) => ({ cmd: mode.mode, desc: mode.description })),
+      "brief",
+    );
+  }
+
   if ((parts[0] === "new-project" || parts[0] === "new-milestone") && parts.length <= 2) {
     return filterStartsWith(partial, [
       { cmd: "--deep", desc: "Enable deep planning mode (staged project-level discovery)" },
@@ -116,7 +126,7 @@ function getGsdArgumentCompletions(prefix: string) {
       { cmd: "llm", desc: "Configure LLM provider settings" },
       { cmd: "search", desc: "Configure web search provider" },
       { cmd: "remote", desc: "Configure remote integrations" },
-      { cmd: "keys", desc: "Manage API keys" },
+      { cmd: "keys", desc: "Manage provider configuration" },
       { cmd: "prefs", desc: "Configure global preferences" },
     ], "setup");
   }
