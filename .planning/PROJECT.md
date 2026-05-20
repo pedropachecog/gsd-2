@@ -42,7 +42,7 @@ GSD2 must be usable with local or self-hosted infrastructure by default, while k
 - Full rewrite of vendored Pi packages — too broad and harmful to upstream mergeability.
 - Replacing every SaaS integration immediately — classify first, then replace in priority order.
 - Large web UI redesign — only local-first onboarding/settings surfaces are in scope.
-- Committing unrelated dirty worktree changes — the checkout is intentionally dirty and must stay reviewable.
+- Committing unrelated semantic worktree changes into planning or sync commits — status must be checked and only owned paths should be staged.
 
 ## Current Milestone: v0.2 Local-First Fork Definition
 
@@ -57,6 +57,7 @@ Phase 7 complete — local-first behavior is protected by a focused deterministi
 Dedicated fork documentation is authoritative for policy, dependency classification, merge discipline, and the invalid generated-roadmap archive:
 - [Local-first fork policy](../docs/fork/LOCAL_FIRST_POLICY.md)
 - [Cloud dependency inventory](../docs/fork/CLOUD_DEPENDENCY_INVENTORY.md)
+- [Fork maintenance framework](../docs/fork/FORK_MAINTENANCE.md)
 - [Upstream merge strategy](../docs/fork/UPSTREAM_MERGE_STRATEGY.md)
 - [Invalid generated-roadmap archive](../docs/fork/archive/invalid-generated-roadmap-2026-05-12/README.md)
 
@@ -83,7 +84,7 @@ Known paid/cloud surfaces to audit include Tavily, Brave Search, Brave LLM Conte
 
 ## Constraints
 
-- **Brownfield safety**: Existing local changes must not be reverted or mixed into planning commits.
+- **Brownfield safety**: Existing semantic local changes must not be reverted or mixed into planning or sync commits. Verify `git status` first; do not assume the checkout is dirty by default.
 - **Upstream compatibility**: Prefer additive adapters, env/config switches, and narrow extension points over broad rewrites.
 - **Local-first defaults**: If a local/self-hosted provider is configured, it should win over paid hosted equivalents unless the user explicitly chooses hosted.
 - **Runtime compatibility**: Node.js 22+ and npm remain the expected baseline.

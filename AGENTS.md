@@ -9,13 +9,31 @@ This project is the working plan for maintaining this GSD 2 fork: a standalone T
 
 ### Constraints
 
-- **Brownfield safety**: Existing local changes must not be reverted or mixed into planning commits — the worktree is intentionally dirty.
+- **Brownfield safety**: Existing semantic local changes must not be reverted or mixed into planning or sync commits. Verify `git status` first; do not assume the checkout is dirty by default.
 - **Upstream compatibility**: Local changes should be small, portable patches against current upstream GSD 2.
 - **Runtime compatibility**: Node.js 22+ and npm remain the expected baseline because they are declared in `package.json`.
 - **Startup performance**: Loader and extension entrypoints should preserve lazy-loading patterns to avoid CLI startup regressions.
 - **Platform support**: Windows, macOS, and Linux behavior must stay covered because native modules, paths, shells, and symlinks are platform-sensitive.
 - **Security**: Search/provider work must avoid leaking API keys, tokens, or local secrets into logs, docs, tests, or commits.
 <!-- GSD:project-end -->
+
+## Fork Sync Trigger Contract
+
+When the user says any plain-English variant of "update the fork", "sync upstream", "catch up with upstream", "bring in upstream/main", "keep the repo up to date", or "run the fork sync", treat it as a request to use the saved fork maintenance framework.
+
+Default action unless the user explicitly says status-only, preflight-only, or do-not-merge:
+
+1. Run `npm run fork:preflight -- upstream/main`.
+2. Run `npm run fork:impact -- upstream/main`.
+3. Create a sync worktree with `npm run fork:start-worktree -- sync/upstream-YYYYMMDD upstream/main`.
+4. Merge `upstream/main` inside the sync worktree.
+5. Preserve the deltas in `docs/fork/FORK_DELTA_MANIFEST.json`, especially `.planning/**`, `docs/fork/**`, `AGENTS.md`, SearXNG, Neuledge, self-hosted page extraction, and local-first onboarding/provider UX.
+6. Run `npm run fork:verify-local-first`.
+7. Commit the verified sync result.
+
+Status-only phrases such as "check fork sync status", "how far behind are we", "what would change", or "preflight only" mean run preflight and impact reporting without merging.
+
+Do not redesign this process from scratch. `docs/fork/FORK_MAINTENANCE.md` is the operating model, and `docs/fork/FORK_DELTA_MANIFEST.json` is the machine-readable preservation source.
 
 <!-- GSD:stack-start source:codebase/STACK.md -->
 ## Technology Stack
@@ -161,7 +179,7 @@ This project is the working plan for maintaining this GSD 2 fork: a standalone T
 <!-- GSD:skills-start source:skills/ -->
 ## Project Skills
 
-No project skills found. Add skills to any of: `.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`, or `.codex/skills/` with a `SKILL.md` index file.
+- `fork-sync`: Use when the user asks in plain English to update this fork, sync upstream, catch up with upstream/main, check how far behind the fork is, or run fork sync/preflight/status. Follow `.codex/skills/fork-sync/SKILL.md`.
 <!-- GSD:skills-end -->
 
 <!-- GSD:workflow-start source:GSD defaults -->

@@ -64,13 +64,13 @@ Result: passed on 2026-05-19 in Plan 07-01 Task 2 with `231` passing tests, `0` 
 
 ## No Live Service Requirement
 
-The focused command must not require live Docker, live SearXNG, live Neuledge, live Jina, hosted search APIs, hosted docs APIs, hosted LLM credentials, or hosted page extraction credentials. This follows D-03 and keeps Phase 07 verification deterministic, mocked, and safe for dirty local merge work.
+The focused command must not require live Docker, live SearXNG, live Neuledge, live Jina, hosted search APIs, hosted docs APIs, hosted LLM credentials, or hosted page extraction credentials. This follows D-03 and keeps Phase 07 verification deterministic, mocked, and safe for local merge work.
 
 The command uses dummy placeholders only where fixtures need example values: `tvly-test-key`, `BSA-test-key`, `http://127.0.0.1:3000`, `http://localhost:8086`, and `/usr/local/bin/neuledge`.
 
-## Dirty Worktree Staging
+## Semantic Change Staging
 
-This repository is intentionally dirty during fork work. Plan 07-01 owns only this matrix and its generated plan metadata:
+Do not assume this repository is dirty during fork work. Check `git status` first, preserve any real semantic local changes, and stage only explicit owned paths. Plan 07-01 owns only this matrix and its generated plan metadata:
 
 - `.planning/phases/07-local-first-verification-and-merge-discipline/07-LOCAL-FIRST-TEST-MATRIX.md`
 - `.planning/phases/07-local-first-verification-and-merge-discipline/07-01-SUMMARY.md`

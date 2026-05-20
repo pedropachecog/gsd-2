@@ -137,7 +137,7 @@ git add -- <phase-owned-path-1> <phase-owned-path-2>
 git diff --cached --name-only
 ```
 
-Do not stage unrelated local changes, even when the broader worktree is intentionally dirty.
+Do not stage unrelated local changes. Check `git status` and treat only real semantic diffs as local work; do not infer dirty state from historical planning notes.
 
 ## Feature Verification Matrix
 

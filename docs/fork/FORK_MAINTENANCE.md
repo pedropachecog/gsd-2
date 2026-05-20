@@ -14,6 +14,24 @@ The fork-maintenance goal is simple:
 4. Verify the fork-specific behavior after every sync.
 5. Leave behind an auditable record of what changed and why.
 
+## Plain-English Trigger Contract
+
+Future sessions should recognize ordinary user language. If the user says any variant of "update the fork", "sync upstream", "catch up with upstream", "bring in upstream/main", "keep the repo up to date", or "run the fork sync", that means: use this framework.
+
+The default interpretation is an actual upstream sync, not a new planning debate:
+
+1. Run preflight against `upstream/main`.
+2. Run the impact report against `upstream/main`.
+3. Create a sync worktree and branch.
+4. Merge `upstream/main` inside that worktree.
+5. Preserve every local-first delta in `FORK_DELTA_MANIFEST.json`.
+6. Run local-first verification.
+7. Commit the verified sync result.
+
+If the user says "check fork sync status", "how far behind are we", "what would change", or "preflight only", run only preflight and impact reporting. Do not merge in status-only mode.
+
+Do not infer that the checkout is dirty from old project wording. Check `git status`; report only real semantic changes. The broad dirty checkout from 2026-05-19 was line-ending/index noise and has been cleaned with LF policy in `.gitattributes`.
+
 ## Operating Model
 
 The fork has three separate concepts that must not be collapsed:

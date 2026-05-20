@@ -72,7 +72,7 @@ Welcome and provider status output should show compact local readiness first: Se
 - Preserve existing public tool contracts unless a plan explicitly scopes a migration.
 - Add focused tests for every local-first behavior change in the phase that changes runtime code.
 - Document every fork delta in the upstream merge strategy before depending on it.
-- Ignore unrelated dirty worktree files during every phase and stage only phase-owned paths.
+- Ignore unrelated semantic worktree changes during every phase and stage only phase-owned paths.
 
 ## Validation
 

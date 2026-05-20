@@ -78,7 +78,7 @@ Recent decisions affecting current work:
 - [2026-05-12]: Add Neuledge Context support and keep Context7 optional/hosted.
 - [2026-05-12]: Add self-hosted Jina Reader/page extraction support; hosted Jina is optional.
 - [2026-05-12]: Do not touch voice/transcription in this milestone.
-- [2026-05-12]: Commit planning artifacts separately from unrelated dirty worktree changes.
+- [2026-05-12]: Commit planning artifacts separately from unrelated semantic worktree changes.
 - [2026-05-12]: Preserve local-first fork deltas through docs/fork/UPSTREAM_MERGE_STRATEGY.md.
 - [Phase 05]: Auto page extraction resolves to self-hosted Jina only when JINA_BASE_URL is configured; otherwise it resolves to direct local extraction.
 - [Phase 05]: JINA_API_KEY is hosted-only and never triggers self-hosted or auto hosted routing.
@@ -102,12 +102,12 @@ Recent decisions affecting current work:
 ### Pending Todos
 
 - Complete Phase 1 baseline docs execution and create `01-02-SUMMARY.md`.
-- Preserve existing dirty code changes unless explicitly scoped into a later phase.
+- Preserve any existing semantic local changes unless explicitly scoped into a later phase.
 - Before implementation commits, stage only files owned by that phase.
 
 ### Blockers/Concerns
 
-- The checkout contains extensive unrelated local changes; every commit needs explicit path staging.
+- The checkout was cleaned of line-ending/index noise on 2026-05-19; future sessions should verify `git status` and only warn about real semantic changes.
 - Some target integrations may need current upstream/API verification during their own phases.
 - Neuledge Context integration details should be verified against the installed package/docs during Phase 4 planning.
 
