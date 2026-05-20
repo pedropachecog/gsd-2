@@ -13,6 +13,7 @@ Recurring upstream maintenance now has a durable operating model in [FORK_MAINTE
 Keep local-first behavior as small, explicit, and test-backed patches:
 
 - Run the fork-maintenance preflight before every upstream sync: `npm run fork:preflight -- upstream/main`.
+- Treat `origin/main` as the install surface. A full sync is not complete until the verified sync branch has been pushed, merged into `origin/main` through a PR, and the shared checkout is on updated `main`.
 - Prefer root extension surfaces, provider adapters, settings, and user-facing setup text before editing vendored packages.
 - Keep hosted providers as explicit fallbacks unless a later plan intentionally removes a hosted path.
 - Update the central inventory in `docs/fork/CLOUD_DEPENDENCY_INVENTORY.md` whenever a hosted, paid, API-key, external-network, or local-first provider boundary changes.
@@ -138,6 +139,33 @@ git diff --cached --name-only
 ```
 
 Do not stage unrelated local changes. Check `git status` and treat only real semantic diffs as local work; do not infer dirty state from historical planning notes.
+
+## Remote Install Verification
+
+After a full upstream sync PR is merged, verify the remote and local install surfaces before telling the user the fork is updated:
+
+```bash
+npm run fork:verify-remote-install -- upstream/main origin/main
+git fetch origin main --tags
+gh pr view <sync-pr-number> --repo pedropachecog/gsd-2 --json state,mergedAt,mergeCommit
+git merge-base --is-ancestor upstream/main origin/main
+git rev-list --left-right --count origin/main...upstream/main
+git show origin/main:package.json | rg '"version"' -n -m 1
+git checkout main
+git pull --ff-only origin main
+npm pkg get version
+git status --short --branch
+```
+
+If syncing an upstream release, mirror the matching release tag to the fork and verify it:
+
+```bash
+git fetch upstream --tags
+git push origin refs/tags/vX.Y.Z
+git ls-remote --tags origin vX.Y.Z
+```
+
+Expected state: the PR is `MERGED`, `origin/main` contains `upstream/main`, upstream-only commit count is `0`, `origin/main:package.json` and local `npm pkg get version` report the synced version, and the local checkout is `main...origin/main`. Do not leave the shared workspace on an older feature branch after a completed sync.
 
 ## Feature Verification Matrix
 

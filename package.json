@@ -88,6 +88,7 @@
     "fork:impact": "node scripts/fork-sync/impact-report.mjs",
     "fork:start-worktree": "bash scripts/fork-sync/start-worktree.sh",
     "fork:verify-local-first": "bash scripts/fork-sync/verify-local-first.sh",
+    "fork:verify-remote-install": "bash scripts/fork-sync/verify-remote-install.sh",
     "build:native": "node native/scripts/build.js",
     "build:native:dev": "node native/scripts/build.js --dev",
     "dev": "node scripts/dev.js",

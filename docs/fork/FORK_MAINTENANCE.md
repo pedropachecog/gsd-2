@@ -1,7 +1,7 @@
 # Fork Maintenance Framework
 
 **Status:** Active
-**Date:** 2026-05-19
+**Date:** 2026-05-20
 **Scope:** Recurring upstream sync for the GSD2 local-first fork
 
 This document is the operating model for keeping this fork current with upstream. It exists so upstream updates are handled as a repeatable maintenance pipeline, not as a fresh merge design every time.
@@ -12,7 +12,8 @@ The fork-maintenance goal is simple:
 2. Preserve local-first deltas intentionally.
 3. Keep planning and fork documentation visible in git.
 4. Verify the fork-specific behavior after every sync.
-5. Leave behind an auditable record of what changed and why.
+5. Push and merge the sync so `origin/main` is installable from any host.
+6. Leave behind an auditable record of what changed and why.
 
 ## Plain-English Trigger Contract
 
@@ -27,6 +28,9 @@ The default interpretation is an actual upstream sync, not a new planning debate
 5. Preserve every local-first delta in `FORK_DELTA_MANIFEST.json`.
 6. Run local-first verification.
 7. Commit the verified sync result.
+8. Push the sync branch.
+9. Open and merge a PR into the fork integration branch.
+10. Verify `origin/main` and this shared checkout now install the synced version.
 
 If the user says "check fork sync status", "how far behind are we", "what would change", or "preflight only", run only preflight and impact reporting. Do not merge in status-only mode.
 
@@ -39,10 +43,46 @@ The fork has three separate concepts that must not be collapsed:
 | Concept | Meaning | Rule |
 |---------|---------|------|
 | Upstream baseline | `upstream/main` or a selected upstream tag/release | Never edit directly. Fetch and inspect it. |
-| Fork integration branch | The branch users should run from after sync | Must contain upstream plus intentional fork deltas. |
+| Fork integration branch | The branch users should run from after sync, currently `origin/main` | Must contain upstream plus intentional fork deltas and be updated before the sync is considered complete. |
 | Sync worktree | Temporary worktree/branch for one upstream import | All upstream merges happen here first. |
 
-The root checkout is not the place to discover whether an upstream merge works. Sync branches and worktrees are disposable; the fork integration branch is the product.
+The root checkout is not the place to discover whether an upstream merge works. Sync branches and worktrees are disposable; the fork integration branch is the product. A pushed sync branch or open draft PR is not the product.
+
+## Definition Of Done
+
+A full fork sync is done only when all install surfaces have moved.
+
+Required remote state:
+
+- `origin/main` contains `upstream/main`.
+- `origin/main:package.json` reports the synced package version.
+- If the upstream release has a tag matching that version, such as `v3.0.0`, `origin` has the same tag.
+- The sync PR is merged, not draft and not merely open.
+
+Required local state:
+
+- The shared checkout at `/d/Pedro/Repos/exper/gsd-2` is on `main`.
+- `HEAD` equals `origin/main`.
+- `npm pkg get version` reports the synced package version.
+- `git status --short --branch` shows no semantic product changes.
+
+Use these commands before reporting completion:
+
+```bash
+npm run fork:verify-remote-install -- upstream/main origin/main
+git fetch origin main --tags
+gh pr view <sync-pr-number> --repo pedropachecog/gsd-2 --json state,mergedAt,mergeCommit
+git merge-base --is-ancestor upstream/main origin/main
+git rev-list --left-right --count origin/main...upstream/main
+git show origin/main:package.json | rg '"version"' -n -m 1
+git ls-remote --tags origin vX.Y.Z
+git checkout main
+git pull --ff-only origin main
+npm pkg get version
+git status --short --branch
+```
+
+Expected results: the PR state is `MERGED`; `merge-base --is-ancestor` exits `0`; the right-hand number from `rev-list --left-right --count origin/main...upstream/main` is `0`; the package version matches the synced upstream version.
 
 ## Permanent Fork-Owned State
 
@@ -56,9 +96,9 @@ During a merge, upstream absence of those paths is not evidence that they should
 
 The machine-readable source for fork-owned paths and local-first deltas is [FORK_DELTA_MANIFEST.json](./FORK_DELTA_MANIFEST.json).
 
-## Required Five Checks
+## Required Checks
 
-Every sync must pass these five checks before merge work starts.
+Every sync must pass the first five checks before merge work starts. The final remote installability check must pass before reporting the sync complete.
 
 1. Workspace baseline check
    - Ensure local git config uses LF line endings:
@@ -89,6 +129,10 @@ Every sync must pass these five checks before merge work starts.
    - Run `scripts/fork-sync/verify-local-first.sh` after conflict resolution.
    - Escalate to `npm run test:unit`, `npm run typecheck:extensions`, `npm run build`, or secret scans based on touched surfaces.
 
+6. Remote installability check
+   - Run `npm run fork:verify-remote-install -- upstream/main origin/main` after the PR is merged.
+   - This verifies `origin/main` contains upstream, the package version matches, the shared checkout is on updated `main`, and the matching release tag exists on `origin` when upstream has one.
+
 ## Sync Workflow
 
 Use this flow for every upstream update.
@@ -100,14 +144,47 @@ cd ../gsd-2-sync-upstream-YYYYMMDD
 git merge upstream/main
 node scripts/fork-sync/impact-report.mjs upstream/main
 bash scripts/fork-sync/verify-local-first.sh
+git commit -m "chore(fork): sync upstream main YYYYMMDD"
+gh auth setup-git
+git push -u origin sync/upstream-YYYYMMDD
+gh pr create --repo pedropachecog/gsd-2 --base main --head sync/upstream-YYYYMMDD --title "chore(fork): sync upstream main YYYYMMDD" --body-file <pr-body-file>
+gh pr ready <sync-pr-number> --repo pedropachecog/gsd-2
+gh pr merge <sync-pr-number> --repo pedropachecog/gsd-2 --merge
+git fetch origin main --tags
+git checkout main
+git pull --ff-only origin main
+npm run fork:verify-remote-install -- upstream/main origin/main
 ```
 
-After tests pass, merge or PR the sync branch back into the fork integration branch. The sync branch should include:
+If using the GitHub connector instead of `gh`, perform the same PR lifecycle: create the PR, mark it ready, merge it, and verify the remote merge commit. Do not stop at an open PR unless the user explicitly asked for PR-only review.
+
+After tests pass, merge the sync branch back into the fork integration branch through a PR. The sync branch should include:
 
 - The upstream merge.
 - Conflict resolutions.
 - Any fork-delta updates required by changed behavior.
 - Any updates to this maintenance framework or manifest.
+
+If upstream has a release tag matching the synced package version and the fork lacks it, push the tag after the PR merge:
+
+```bash
+git fetch upstream --tags
+git push origin refs/tags/vX.Y.Z
+git ls-remote --tags origin vX.Y.Z
+npm run fork:verify-remote-install -- upstream/main origin/main
+```
+
+## 2026-05-20 Lessons Captured
+
+The 2026-05-20 sync exposed process gaps that are now hard rules:
+
+- A local merge commit does not help another host install the update.
+- A pushed sync branch does not help another host that installs from `main`.
+- A draft PR is still not an updated fork.
+- A mergeable PR is still not an updated fork until it is merged.
+- The Windows host and this agent share `/d/Pedro/Repos/exper/gsd-2`; leaving that checkout on a stale feature branch makes local installs report the stale version.
+- The release tag matters when users or tools ask for an upstream release by tag; mirror the matching upstream tag to `origin`.
+- Git HTTPS credential setup may exist in one worktree but not another; run `gh auth setup-git` before pushing from a new checkout or worktree.
 
 ## Cadence
 
