@@ -1,23 +1,18 @@
 /**
  * Prompt budget enforcement tests — verifies that budget-aware prompt builders
- * truncate content at section boundaries and that plan-slice includes executor
- * context constraints.
- *
- * Tests:
- *   1. inlineDependencySummaries() truncates when budget is small, passes through when large
- *   2. plan-slice.md template includes {{executorContextConstraints}} placeholder
- *   3. Executor constraints formatting varies with context window size
- *   4. Different context windows produce different budget-constrained outputs
+ * truncate content at section boundaries, that plan-slice includes executor
+ * context constraints, and that prompt builders thread the real executor
+ * context window through to the budget engine (issue #4142).
  */
 
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-import { inlineDependencySummaries } from "../auto-prompts.js";
+import { buildExecuteTaskPrompt, buildPlanSlicePrompt, inlineDependencySummaries } from "../auto-prompts.js";
 import { computeBudgets, truncateAtSectionBoundary } from "../context-budget.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -164,18 +159,50 @@ describe("prompt-budget: inlineDependencySummaries truncation", () => {
     const result = await inlineDependencySummaries("M001", "S01", base, 1000);
     assert.equal(result, "- (no dependencies)");
   });
+
+  // Regression for issue #4435: a slice with 12 declared dependencies on a
+  // small-window (32K) model should not inject the full concatenated 55-70K
+  // chars of dep summaries. Exercises the budget the builders now pass in
+  // (computeBudgets(32000).summaryBudgetChars ≈ 19_200 chars).
+  it("caps 12 cumulative dep summaries at the 32K summaryBudgetChars (#4435)", async () => {
+    const depIds = Array.from({ length: 12 }, (_, i) => `S${String(i + 1).padStart(2, "0")}`);
+    const section = (label: string) => `### ${label}\n\n${"Lorem ipsum dolor sit amet. ".repeat(200)}`;
+    const perSummary = [section("Results"), section("Key Decisions"), section("Forward Intelligence")].join("\n\n");
+    const summaries: Record<string, string> = {};
+    for (const id of depIds) summaries[id] = perSummary;
+
+    setupDependencyFixture(base, "M001", "S13", depIds, summaries);
+
+    const budget32K = computeBudgets(32_000).summaryBudgetChars;
+    const result = await inlineDependencySummaries("M001", "S13", base, budget32K);
+
+    // The total raw content would be 12 × ~17K chars ≈ 200K chars. Budget at
+    // 32K is ~19.2K chars. The result must be bounded and the overflow marker
+    // must be present.
+    assert.ok(result.length <= budget32K + 200, `result must fit within 32K summary budget, got ${result.length}`);
+    assert.ok(result.includes("[...truncated"), "must emit the truncation marker when over budget");
+
+    // Unbounded call returns the full ~200K — confirms this is the regression surface.
+    const unbounded = await inlineDependencySummaries("M001", "S13", base);
+    assert.ok(unbounded.length > budget32K * 5, "unbounded call should blow past the 32K budget (regression baseline)");
+  });
 });
 
 // ─── plan-slice template includes executor constraints placeholder ────────────
 
 describe("prompt-budget: plan-slice template", () => {
-  it("contains {{executorContextConstraints}} placeholder", () => {
-    const templatePath = join(__dirname, "..", "prompts", "plan-slice.md");
-    const template = readFileSync(templatePath, "utf-8");
-    assert.ok(
-      template.includes("{{executorContextConstraints}}"),
-      "plan-slice.md should contain {{executorContextConstraints}} placeholder",
-    );
+  it("rendered plan-slice prompt includes executor context constraints", async () => {
+    const base = createFixtureBase();
+    try {
+      setupDependencyFixture(base, "M001", "S01", ["S00"], { S00: "### Results\n\nDone." });
+      const prompt = await buildPlanSlicePrompt("M001", "Milestone", "S01", "Current slice", base, "minimal", {
+        sessionContextWindow: 128_000,
+      });
+      assert.match(prompt, /Executor Context Constraints/);
+      assert.match(prompt, /128K token/);
+    } finally {
+      cleanup(base);
+    }
   });
 });
 
@@ -301,13 +328,25 @@ describe("prompt-budget: different context windows produce different outputs", (
 // ─── execute-task template includes verificationBudget placeholder ─────────
 
 describe("prompt-budget: execute-task template", () => {
-  it("contains {{verificationBudget}} placeholder", () => {
-    const templatePath = join(__dirname, "..", "prompts", "execute-task.md");
-    const template = readFileSync(templatePath, "utf-8");
-    assert.ok(
-      template.includes("{{verificationBudget}}"),
-      "execute-task.md should contain {{verificationBudget}} placeholder",
-    );
+  it("rendered execute-task prompt includes verification budget", async () => {
+    const base = createFixtureBase();
+    try {
+      const sliceDir = join(base, ".gsd", "milestones", "M001", "slices", "S01");
+      const taskDir = join(sliceDir, "tasks");
+      mkdirSync(taskDir, { recursive: true });
+      writeFileSync(join(base, ".gsd", "milestones", "M001", "M001-ROADMAP.md"), "# Roadmap\n");
+      writeFileSync(join(sliceDir, "S01-PLAN.md"), "# Slice Plan\n");
+      writeFileSync(join(taskDir, "T01-PLAN.md"), "# Task Plan\n");
+
+      const prompt = await buildExecuteTaskPrompt("M001", "S01", "Slice", "T01", "Task", base, {
+        level: "minimal",
+        sessionContextWindow: 128_000,
+      });
+      assert.match(prompt, /verification/i);
+      assert.match(prompt, /~51K chars/);
+    } finally {
+      cleanup(base);
+    }
   });
 
   it("verificationBudget format varies with context window size", () => {
@@ -459,6 +498,56 @@ describe("prompt-budget: execute-task builder truncation pattern", () => {
     if (assembled.length > budget128K.inlineContextBudgetChars) {
       assert.ok(result.content.includes("[...truncated"), "should truncate when content exceeds 128K budget");
       assert.ok(result.droppedSections > 0, "should report dropped sections");
+    }
+  });
+});
+
+// ─── Regression: prompt builders must thread modelRegistry + sessionContextWindow (issue #4142) ───
+
+describe("prompt-budget: modelRegistry + sessionContextWindow behavior", () => {
+  it("buildPlanSlicePrompt output changes when sessionContextWindow changes", async () => {
+    const base = createFixtureBase();
+    try {
+      setupDependencyFixture(base, "M001", "S01", ["S00"], { S00: "### Results\n\nDone." });
+      const small = await buildPlanSlicePrompt("M001", "Milestone", "S01", "Current slice", base, "minimal", {
+        sessionContextWindow: 128_000,
+      });
+      const large = await buildPlanSlicePrompt("M001", "Milestone", "S01", "Current slice", base, "minimal", {
+        sessionContextWindow: 1_000_000,
+      });
+
+      assert.match(small, /128K token/);
+      assert.match(large, /1000K token/);
+      assert.notEqual(small, large);
+    } finally {
+      cleanup(base);
+    }
+  });
+
+  it("buildExecuteTaskPrompt output changes when sessionContextWindow changes", async () => {
+    const base = createFixtureBase();
+    try {
+      const sliceDir = join(base, ".gsd", "milestones", "M001", "slices", "S01");
+      const taskDir = join(sliceDir, "tasks");
+      mkdirSync(taskDir, { recursive: true });
+      writeFileSync(join(base, ".gsd", "milestones", "M001", "M001-ROADMAP.md"), "# Roadmap\n");
+      writeFileSync(join(sliceDir, "S01-PLAN.md"), "# Slice Plan\n");
+      writeFileSync(join(taskDir, "T01-PLAN.md"), "# Task Plan\n");
+
+      const small = await buildExecuteTaskPrompt("M001", "S01", "Slice", "T01", "Task", base, {
+        level: "minimal",
+        sessionContextWindow: 128_000,
+      });
+      const large = await buildExecuteTaskPrompt("M001", "S01", "Slice", "T01", "Task", base, {
+        level: "minimal",
+        sessionContextWindow: 1_000_000,
+      });
+
+      assert.match(small, /~51K chars/);
+      assert.match(large, /~400K chars/);
+      assert.notEqual(small, large);
+    } finally {
+      cleanup(base);
     }
   });
 });

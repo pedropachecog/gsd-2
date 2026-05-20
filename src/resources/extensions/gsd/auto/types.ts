@@ -9,7 +9,7 @@ import type { ExtensionAPI, ExtensionContext } from "@gsd/pi-coding-agent";
 import type { AutoSession } from "./session.js";
 import type { GSDPreferences } from "../preferences.js";
 import type { GSDState } from "../types.js";
-import type { CmuxLogLevel } from "../../cmux/index.js";
+import type { CmuxLogLevel } from "../../shared/cmux-events.js";
 import type { LoopDeps } from "./loop-deps.js";
 
 /**
@@ -45,6 +45,21 @@ export const BUDGET_THRESHOLDS: Array<{
  */
 export interface AgentEndEvent {
   messages: unknown[];
+  sessionId?: string;
+  turnId?: string;
+  abortOrigin?: "session-transition" | "user" | "timeout" | "unknown";
+}
+
+/**
+ * Structured error context attached to a UnitResult when the unit ends
+ * due to an infrastructure or timeout error (not user-driven cancellation).
+ */
+export interface ErrorContext {
+  message: string;
+  category: "provider" | "tool-schema" | "timeout" | "idle" | "network" | "aborted" | "session-failed" | "unknown";
+  stopReason?: string;
+  isTransient?: boolean;
+  retryAfterMs?: number;
 }
 
 /**
@@ -53,6 +68,8 @@ export interface AgentEndEvent {
 export interface UnitResult {
   status: "completed" | "cancelled" | "error";
   event?: AgentEndEvent;
+  errorContext?: ErrorContext;
+  requestDispatchedAt?: number;
 }
 
 // ─── Phase pipeline types ────────────────────────────────────────────────────
@@ -60,6 +77,7 @@ export interface UnitResult {
 export type PhaseResult<T = void> =
   | { action: "continue" }
   | { action: "break"; reason: string }
+  | { action: "retry"; reason: string; data?: T }
   | { action: "next"; data: T }
 
 export interface IterationContext {
@@ -78,7 +96,15 @@ export interface IterationContext {
 export interface LoopState {
   recentUnits: Array<{ key: string; error?: string }>;
   stuckRecoveryAttempts: number;
+  /** Consecutive finalize timeout count — stops auto-mode after threshold. */
+  consecutiveFinalizeTimeouts: number;
+  consecutiveDispatchCount?: Map<string, number>;
+  lastDispatchedKey?: string | null;
+  lastDispatchPhase?: string | null;
 }
+
+/** Max consecutive finalize timeouts before hard-stopping auto-mode. */
+export const MAX_FINALIZE_TIMEOUTS = 3;
 
 export interface PreDispatchData {
   state: GSDState;

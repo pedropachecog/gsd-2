@@ -22,7 +22,7 @@ node --import ./src/resources/extensions/gsd/tests/resolve-ts.mjs \
   src/tests/url-utils.test.ts \
   src/tests/onboarding-local-first.test.ts \
   src/tests/web-onboarding-contract.test.ts \
-  src/tests/web-onboarding-presentation.test.ts \
+  src/tests/integration/web-onboarding-presentation.test.ts \
   src/tests/integration/web-mode-onboarding.test.ts \
   src/resources/extensions/gsd/tests/key-manager.test.ts \
   src/resources/extensions/gsd/tests/doctor-providers.test.ts \
@@ -39,7 +39,7 @@ Result: passed on 2026-05-19 in Plan 07-01 Task 2 with `231` passing tests, `0` 
 | TEST-02 | SearXNG search and SearXNG-backed `search_and_read` behavior. | `src/tests/search-searxng.test.ts`, `src/tests/llm-context-searxng.test.ts`, `src/tests/llm-context-tavily.test.ts` | SearXNG uses `/search?format=json`, maps freshness/domain behavior, and `search_and_read` composes SearXNG results through shared page extraction while failing if hosted search providers are fetched in local-first auto mode. | D-01, D-02, D-03, D-04, D-05, D-07 |
 | TEST-03 | Neuledge/Context7 backend selection boundaries. | `src/tests/docs-backend-provider.test.ts`, `src/tests/docs-neuledge.test.ts`, `src/tests/docs-context7-compat.test.ts` | Configured Neuledge wins in docs `auto`; explicit or auto Neuledge without setup returns local setup guidance and does not use hosted Context7; explicit Context7 compatibility remains covered. | D-01, D-02, D-03, D-04, D-05, D-07 |
 | TEST-04 | Self-hosted Jina, hosted Jina, direct extraction, Ollama Cloud, and private/internal URL boundaries. | `src/tests/fetch-page-provider.test.ts`, `src/tests/llm-context-searxng.test.ts`, `src/tests/url-utils.test.ts` | Page extraction `auto` uses self-hosted Jina when `JINA_BASE_URL` exists and direct local extraction otherwise; hosted Jina and Ollama Cloud are explicit only; private/internal URLs fail before any provider dispatch. | D-01, D-02, D-03, D-04, D-05, D-07 |
-| TEST-05 | Onboarding, key-manager, doctor/status, and welcome local-service setup contracts. | `src/tests/onboarding-local-first.test.ts`, `src/tests/web-onboarding-contract.test.ts`, `src/tests/web-onboarding-presentation.test.ts`, `src/tests/integration/web-mode-onboarding.test.ts`, `src/resources/extensions/gsd/tests/key-manager.test.ts`, `src/resources/extensions/gsd/tests/doctor-providers.test.ts`, `src/tests/welcome-screen.test.ts` | Local services appear before Cloud providers; SearXNG and Jina values are Base URL config, Neuledge is CLI path config, local-model setup unlocks required onboarding, and cloud fallback visibility states that Cloud providers send requests to third-party services. | D-01, D-02, D-03, D-04, D-05, D-06 |
+| TEST-05 | Onboarding, key-manager, doctor/status, and welcome local-service setup contracts. | `src/tests/onboarding-local-first.test.ts`, `src/tests/web-onboarding-contract.test.ts`, `src/tests/integration/web-onboarding-presentation.test.ts`, `src/tests/integration/web-mode-onboarding.test.ts`, `src/resources/extensions/gsd/tests/key-manager.test.ts`, `src/resources/extensions/gsd/tests/doctor-providers.test.ts`, `src/tests/welcome-screen.test.ts` | Local services appear before Cloud providers; SearXNG and Jina values are Base URL config, Neuledge is CLI path config, local-model setup unlocks required onboarding, and cloud fallback visibility states that Cloud providers send requests to third-party services. | D-01, D-02, D-03, D-04, D-05, D-06 |
 
 ### Existing Assertion Ownership
 

@@ -1,5 +1,9 @@
 "use client"
 
+// Project/App: GSD-2
+// File Purpose: Browser dashboard for live GSD workspace progress and actions.
+
+import { useEffect, useState, useCallback } from "react"
 import {
   Activity,
   Clock,
@@ -8,15 +12,16 @@ import {
   CheckCircle2,
   Circle,
   Play,
+  SkipForward,
   GitBranch,
-  Loader2,
-  Milestone,
+  TrendingDown,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import {
   useGSDWorkspaceState,
   useGSDWorkspaceActions,
   buildPromptCommand,
+  buildProjectUrl,
   formatDuration,
   formatCost,
   formatTokens,
@@ -31,6 +36,7 @@ import {
 import { getTaskStatus, type ItemStatus } from "@/lib/workspace-status"
 import { deriveWorkflowAction } from "@/lib/workflow-actions"
 import { executeWorkflowActionInPowerMode } from "@/lib/workflow-action-execution"
+import { deriveDashboardRtkMetric } from "@/lib/dashboard-metrics"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   CurrentSliceCardSkeleton,
@@ -38,6 +44,8 @@ import {
 } from "@/components/gsd/loading-skeletons"
 import { ScopeBadge } from "@/components/gsd/scope-badge"
 import { ProjectWelcome } from "@/components/gsd/project-welcome"
+import { authFetch } from "@/lib/auth"
+import { type ProjectTotals } from "@/lib/visualizer-types"
 
 /** Interpolate progress bar color from red (0%) through yellow (50%) to green (100%) using oklch. */
 function getProgressColor(percent: number): string {
@@ -83,11 +91,13 @@ function MetricCard({ label, value, subtext, icon }: MetricCardProps) {
 function taskStatusIcon(status: ItemStatus) {
   switch (status) {
     case "done":
-      return <CheckCircle2 className="h-4 w-4 text-foreground/70" />
+      return <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
     case "in-progress":
       return <Play className="h-4 w-4 text-foreground" />
     case "pending":
-      return <Circle className="h-4 w-4 text-muted-foreground/50" />
+      return <Circle className="h-4 w-4 text-muted-foreground" />
+    case "parked":
+      return <SkipForward className="h-4 w-4 text-muted-foreground" />
   }
 }
 
@@ -114,12 +124,41 @@ export function Dashboard({ onSwitchView, onExpandTerminal }: DashboardProps = {
   const workspace = getLiveWorkspaceIndex(state)
   const auto = getLiveAutoDashboard(state)
   const bridge = boot?.bridge ?? null
-  const projectCwd = boot?.project.cwd ?? null
   const freshness = state.live.freshness
+  const projectCwd = boot?.project.cwd
 
-  const elapsed = auto?.elapsed ?? 0
-  const totalCost = auto?.totalCost ?? 0
-  const totalTokens = auto?.totalTokens ?? 0
+  // ── Project-level totals from visualizer API ──
+  // Provides fallback metrics when auto-mode is not active (#2709).
+  // Same polling pattern as status-bar.tsx.
+  const [projectTotals, setProjectTotals] = useState<ProjectTotals | null>(null)
+
+  const fetchProjectTotals = useCallback(async () => {
+    try {
+      const resp = await authFetch(buildProjectUrl("/api/visualizer", projectCwd))
+      if (!resp.ok) return
+      const json = await resp.json()
+      if (json.totals) setProjectTotals(json.totals)
+    } catch {
+      // Silently ignore — dashboard metrics are non-critical
+    }
+  }, [projectCwd])
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      void fetchProjectTotals()
+    }, 0)
+    const interval = window.setInterval(() => {
+      void fetchProjectTotals()
+    }, 30_000)
+    return () => {
+      window.clearTimeout(timeout)
+      window.clearInterval(interval)
+    }
+  }, [fetchProjectTotals])
+
+  const elapsed = projectTotals?.duration ?? auto?.elapsed ?? 0
+  const totalCost = projectTotals?.cost ?? auto?.totalCost ?? 0
+  const totalTokens = projectTotals?.tokens.total ?? auto?.totalTokens ?? 0
 
   const currentSlice = getCurrentSlice(workspace)
   const doneTasks = currentSlice?.tasks.filter((t) => t.done).length ?? 0
@@ -140,6 +179,7 @@ export function Dashboard({ onSwitchView, onExpandTerminal }: DashboardProps = {
     commandInFlight: state.commandInFlight,
     bootStatus: state.bootStatus,
     hasMilestones: (workspace?.milestones.length ?? 0) > 0,
+    stepMode: auto?.stepMode ?? false,
     projectDetectionKind: boot?.projectDetection?.kind ?? null,
   })
 
@@ -156,6 +196,8 @@ export function Dashboard({ onSwitchView, onExpandTerminal }: DashboardProps = {
 
   const recentLines: WorkspaceTerminalLine[] = (state.terminalLines ?? []).slice(-6)
   const isConnecting = state.bootStatus === "idle" || state.bootStatus === "loading"
+
+  const rtkMetric = deriveDashboardRtkMetric(auto, isConnecting, formatTokens)
 
   // ─── Project Welcome Gate ───────────────────────────────────────────
   // Show welcome screen for projects that aren't initialized with GSD yet
@@ -181,18 +223,18 @@ export function Dashboard({ onSwitchView, onExpandTerminal }: DashboardProps = {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex items-center justify-between border-b border-border px-6 py-3">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">Dashboard</h1>
+      <div className="flex items-center justify-between border-b border-border px-3 py-2 md:px-6 md:py-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <h1 className="text-base md:text-lg font-semibold shrink-0">Dashboard</h1>
           {!isConnecting && scopeLabel && (
             <>
-              <span className="text-lg font-thin text-muted-foreground/40 select-none">/</span>
-              <ScopeBadge label={scopeLabel} size="sm" />
+              <span className="hidden sm:inline text-lg font-thin text-muted-foreground select-none">/</span>
+              <span className="hidden sm:inline"><ScopeBadge label={scopeLabel} size="sm" /></span>
             </>
           )}
           {isConnecting && <Skeleton className="h-4 w-40" />}
         </div>
-        <div className="flex items-center gap-3" data-testid="dashboard-action-bar">
+        <div className="flex items-center gap-2 md:gap-3" data-testid="dashboard-action-bar">
           {isConnecting ? (
             <>
               <Skeleton className="h-8 w-40 rounded-md" />
@@ -220,8 +262,8 @@ export function Dashboard({ onSwitchView, onExpandTerminal }: DashboardProps = {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="flex-1 overflow-y-auto p-3 md:p-6">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5">
           <div className="rounded-md border border-border bg-card p-4" data-testid="dashboard-current-unit">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -262,6 +304,14 @@ export function Dashboard({ onSwitchView, onExpandTerminal }: DashboardProps = {
             value={isConnecting ? null : formatTokens(totalTokens)}
             icon={<Zap className="h-5 w-5" />}
           />
+          {rtkMetric.enabled && (
+            <MetricCard
+              label={rtkMetric.label}
+              value={rtkMetric.value}
+              subtext={rtkMetric.subtext}
+              icon={<TrendingDown className="h-5 w-5" />}
+            />
+          )}
 
         </div>
 
@@ -336,7 +386,7 @@ export function Dashboard({ onSwitchView, onExpandTerminal }: DashboardProps = {
                             {task.title}
                           </span>
                           {status === "in-progress" && (
-                            <span className="shrink-0 rounded-sm bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-foreground/70">
+                            <span className="shrink-0 rounded-sm bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                               active
                             </span>
                           )}

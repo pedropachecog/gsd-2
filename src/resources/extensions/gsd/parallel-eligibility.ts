@@ -5,10 +5,11 @@
  * dependency satisfaction and file overlap across slice plans.
  */
 
+import { existsSync } from "node:fs";
 import { deriveState } from "./state.js";
-import { resolveMilestoneFile, resolveSliceFile } from "./paths.js";
+import { resolveGsdPathContract, resolveMilestoneFile, resolveSliceFile } from "./paths.js";
 import { findMilestoneIds } from "./guided-flow.js";
-import { isDbAvailable, getMilestoneSlices, getSliceTasks } from "./gsd-db.js";
+import { isDbAvailable, getMilestoneSlices, getSliceTasks, openDatabase } from "./gsd-db.js";
 import type { MilestoneRegistryEntry } from "./types.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -96,6 +97,11 @@ function detectFileOverlaps(
 export async function analyzeParallelEligibility(
   basePath: string,
 ): Promise<ParallelCandidates> {
+  if (!isDbAvailable()) {
+    const { projectDb } = resolveGsdPathContract(basePath);
+    if (existsSync(projectDb)) openDatabase(projectDb);
+  }
+
   const milestoneIds = findMilestoneIds(basePath);
   const state = await deriveState(basePath);
   const registry = state.registry;
@@ -112,7 +118,20 @@ export async function analyzeParallelEligibility(
   for (const mid of milestoneIds) {
     const entry = registryMap.get(mid);
     const title = entry?.title ?? mid;
-    const status = entry?.status ?? "pending";
+
+    // Rule 0: milestones with no registry entry (ghost directories, unknown
+    // state) are ineligible — we cannot determine their status or deps (#2501)
+    if (!entry) {
+      ineligible.push({
+        milestoneId: mid,
+        title,
+        eligible: false,
+        reason: "Milestone has no planning data — cannot determine eligibility.",
+      });
+      continue;
+    }
+
+    const status = entry.status;
 
     // Rule 1: skip complete and parked milestones
     if (status === "complete" || status === "parked") {
@@ -126,7 +145,7 @@ export async function analyzeParallelEligibility(
     }
 
     // Rule 2: check dependency satisfaction
-    const deps = entry?.dependsOn ?? [];
+    const deps = entry.dependsOn ?? [];
     const unsatisfied = deps.filter(dep => {
       const depEntry = registryMap.get(dep);
       return !depEntry || depEntry.status !== "complete";

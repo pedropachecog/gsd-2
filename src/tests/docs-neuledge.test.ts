@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const TEST_BIN = "/tmp/gsd-test-context";
-const CALL_LOG = "/tmp/gsd-test-context-calls.jsonl";
+const TEST_BIN = `/tmp/gsd-test-context-neuledge-${process.pid}`;
+const CALL_LOG = `/tmp/gsd-test-context-neuledge-${process.pid}-calls.jsonl`;
 
 const DOCS_ENV_KEYS = [
 	"DOCUMENTATION_BACKEND",

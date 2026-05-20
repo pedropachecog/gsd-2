@@ -1,3 +1,5 @@
+// Project/App: GSD-2
+// File Purpose: Route browser slash commands to local surfaces, RPC calls, or extension prompts.
 import { BUILTIN_SLASH_COMMANDS } from "../../packages/pi-coding-agent/src/core/slash-commands.ts"
 
 export type BrowserSlashCommandSurface =
@@ -126,6 +128,7 @@ const GSD_SURFACE_SUBCOMMANDS = new Map<string, BrowserSlashCommandSurface>([
   ["history", "gsd-history"],
   ["undo", "gsd-undo"],
   ["inspect", "gsd-inspect"],
+  ["model", "model"],
   ["prefs", "gsd-prefs"],
   ["config", "gsd-config"],
   ["hooks", "gsd-hooks"],
@@ -153,7 +156,7 @@ export const GSD_HELP_TEXT = `Available /gsd subcommands:
 Workflow:    next · auto · stop · pause · skip · queue · quick · capture · triage
 Diagnostics: status · visualize · forensics · doctor · skill-health · inspect
 Context:     knowledge · history · undo · discuss
-Settings:    prefs · config · hooks · mode · steer
+Settings:    model · prefs · config · hooks · mode · steer
 Advanced:    export · cleanup · run-hook · migrate · remote
 
 Type /gsd <subcommand> to run. Use /gsd help for this message.`
@@ -168,7 +171,8 @@ function dispatchGSDSubcommand(
   const subcommand = spaceIndex === -1 ? trimmedArgs : trimmedArgs.slice(0, spaceIndex)
   const subArgs = spaceIndex === -1 ? "" : trimmedArgs.slice(spaceIndex + 1).trim()
 
-  // Bare `/gsd` — equivalent to `/gsd next`, pass through to bridge
+  // Bare `/gsd` opens the extension-owned Smart Entry wizard. Keep it on the
+  // bridge path so it never aliases to browser-native `/gsd status`.
   if (!subcommand) {
     return {
       kind: "prompt",

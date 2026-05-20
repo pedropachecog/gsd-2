@@ -1,14 +1,37 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { parseSlackReply, parseDiscordResponse, formatForDiscord, formatForSlack, parseSlackReactionResponse, formatForTelegram, parseTelegramResponse } from "../../remote-questions/format.ts";
 import { resolveRemoteConfig, isValidChannelId } from "../../remote-questions/config.ts";
+import { DiscordAdapter } from "../../remote-questions/discord-adapter.ts";
+import { isRemoteConfigured } from "../../remote-questions/manager.ts";
+import { handleRemote, saveRemoteQuestionsConfig } from "../../remote-questions/remote-command.ts";
+import { SlackAdapter } from "../../remote-questions/slack-adapter.ts";
 import { sanitizeError } from "../../shared/sanitize.ts";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+function jsonResponse(body: unknown): Response {
+  return {
+    ok: true,
+    status: 200,
+    async json() { return body; },
+    async text() { return JSON.stringify(body); },
+  } as Response;
+}
+
+async function withTempGsdHome<T>(fn: (home: string) => T | Promise<T>): Promise<T> {
+  const oldHome = process.env.GSD_HOME;
+  const home = mkdtempSync(join(tmpdir(), "gsd-remote-home-"));
+  try {
+    process.env.GSD_HOME = home;
+    return await fn(home);
+  } finally {
+    if (oldHome === undefined) delete process.env.GSD_HOME;
+    else process.env.GSD_HOME = oldHome;
+    rmSync(home, { recursive: true, force: true });
+  }
+}
 
 test("parseSlackReply handles single-number single-question answers", () => {
   const result = parseSlackReply("2", [{
@@ -421,47 +444,91 @@ test("parseDiscordResponse handles multiple reactions for allowMultiple question
   assert.deepEqual(result.answers.choice.answers, ["Alpha", "Gamma"]);
 });
 
-test("DiscordAdapter source-level: acknowledgeAnswer method exists", () => {
-  const adapterSrc = readFileSync(
-    join(__dirname, "..", "..", "remote-questions", "discord-adapter.ts"),
-    "utf-8",
-  );
-  assert.ok(adapterSrc.includes("async acknowledgeAnswer"), "should have acknowledgeAnswer method");
-  assert.ok(adapterSrc.includes("✅"), "should use checkmark emoji for acknowledgement");
+test("DiscordAdapter validates guild, sends prompt URL, and acknowledges with checkmark", async () => {
+  const calls: Array<{ url: string; method: string }> = [];
+  const fetchMock = mock.method(globalThis, "fetch", async (url: string | URL, init?: RequestInit) => {
+    const href = String(url);
+    calls.push({ url: href, method: String(init?.method ?? "GET") });
+    if (href.endsWith("/users/@me")) return jsonResponse({ id: "bot-1" });
+    if (href.includes("/channels/12345678901234567") && !href.includes("/messages")) return jsonResponse({ guild_id: "guild-1" });
+    if (href.endsWith("/messages")) return jsonResponse({ id: "message-1" });
+    return jsonResponse({});
+  });
+  try {
+    const adapter = new DiscordAdapter("token", "12345678901234567");
+    await adapter.validate();
+    const result = await adapter.sendPrompt({
+      id: "discord-1",
+      channel: "discord",
+      createdAt: Date.now(),
+      timeoutAt: Date.now() + 60_000,
+      pollIntervalMs: 5000,
+      questions: [{
+        id: "q1",
+        header: "Pick",
+        question: "Choose",
+        allowMultiple: false,
+        options: [{ label: "A", description: "a" }],
+      }],
+    });
+    await adapter.acknowledgeAnswer(result.ref);
+
+    assert.equal(result.ref.threadUrl, "https://discord.com/channels/guild-1/12345678901234567/message-1");
+    assert.ok(calls.some((call) => call.method === "PUT" && call.url.includes(encodeURIComponent("✅"))));
+  } finally {
+    fetchMock.mock.restore();
+  }
 });
 
-test("SlackAdapter source-level: supports reaction polling and acknowledgement", () => {
-  const adapterSrc = readFileSync(
-    join(__dirname, "..", "..", "remote-questions", "slack-adapter.ts"),
-    "utf-8",
-  );
-  assert.ok(adapterSrc.includes("reactions.get"), "should poll Slack reactions");
-  assert.ok(adapterSrc.includes("reactions.add"), "should add Slack reactions");
-  assert.ok(adapterSrc.includes("async acknowledgeAnswer"), "should acknowledge Slack answers");
-  assert.ok(adapterSrc.includes("white_check_mark"), "should use a checkmark acknowledgement reaction");
-});
+test("SlackAdapter polls reactions and acknowledges with white_check_mark", async () => {
+  const calls: Array<{ url: string; method: string; body?: string }> = [];
+  const fetchMock = mock.method(globalThis, "fetch", async (url: string | URL, init?: RequestInit) => {
+    const href = String(url);
+    calls.push({ url: href, method: String(init?.method ?? "GET"), body: String(init?.body ?? "") });
+    if (href.includes("/auth.test")) return jsonResponse({ ok: true, user_id: "bot-1" });
+    if (href.includes("/chat.postMessage")) return jsonResponse({ ok: true, ts: "123.456", channel: "C12345678" });
+    if (href.includes("/reactions.get")) {
+      return jsonResponse({
+        ok: true,
+        message: { reactions: [{ name: "two", count: 1, users: ["human-1"] }] },
+      });
+    }
+    return jsonResponse({ ok: true });
+  });
+  try {
+    const adapter = new SlackAdapter("xoxb-test", "C12345678");
+    await adapter.validate();
+    const prompt = {
+      id: "slack-1",
+      channel: "slack" as const,
+      createdAt: Date.now(),
+      timeoutAt: Date.now() + 60_000,
+      pollIntervalMs: 5000,
+      questions: [{
+        id: "q1",
+        header: "Pick",
+        question: "Choose",
+        allowMultiple: false,
+        options: [
+          { label: "A", description: "a" },
+          { label: "B", description: "b" },
+        ],
+      }],
+    };
+    const sent = await adapter.sendPrompt(prompt);
+    const answer = await adapter.pollAnswer(prompt, sent.ref);
+    await adapter.acknowledgeAnswer(sent.ref);
 
-test("Slack setup source-level: offers channel picker with manual fallback", () => {
-  const commandSrc = readFileSync(
-    join(__dirname, "..", "..", "remote-questions", "remote-command.ts"),
-    "utf-8",
-  );
-  assert.ok(commandSrc.includes("users.conversations"), "Slack setup should query Slack channels");
-  assert.ok(commandSrc.includes("Select a Slack channel"), "Slack setup should present a channel picker");
-  assert.ok(commandSrc.includes("Enter channel ID manually"), "Slack setup should preserve manual fallback");
-});
-
-test("DiscordAdapter source-level: resolves guild ID for message URLs", () => {
-  const adapterSrc = readFileSync(
-    join(__dirname, "..", "..", "remote-questions", "discord-adapter.ts"),
-    "utf-8",
-  );
-  assert.ok(adapterSrc.includes("guildId"), "should track guild ID");
-  assert.ok(adapterSrc.includes("guild_id"), "should read guild_id from channel info");
-  assert.ok(
-    adapterSrc.includes("discord.com/channels/"),
-    "should construct message URL with guild/channel/message format",
-  );
+    assert.deepEqual(answer, { answers: { q1: { answers: ["B"] } } });
+    assert.ok(calls.some((call) => call.url.includes("/reactions.get")));
+    assert.ok(calls.some((call) =>
+      call.url.includes("/reactions.add")
+      && typeof call.body === "string"
+      && call.body.includes("white_check_mark")
+    ));
+  } finally {
+    fetchMock.mock.restore();
+  }
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -630,13 +697,78 @@ test("sanitizeError strips Telegram bot token patterns", () => {
   assert.ok(!result.includes("1234567890:ABC"), "should strip Telegram bot token");
 });
 
-test("DiscordAdapter source-level: sendPrompt sets threadUrl in ref", () => {
-  const adapterSrc = readFileSync(
-    join(__dirname, "..", "..", "remote-questions", "discord-adapter.ts"),
-    "utf-8",
-  );
-  assert.ok(
-    adapterSrc.includes("threadUrl: messageUrl"),
-    "sendPrompt should set threadUrl to the constructed message URL",
-  );
+// ═══════════════════════════════════════════════════════════════════════════
+// Auth.json Token Hydration Tests
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("resolveRemoteConfig uses configured channel and existing environment token", async () => {
+  const saved = process.env.SLACK_BOT_TOKEN;
+  try {
+    await withTempGsdHome(() => {
+      process.env.SLACK_BOT_TOKEN = "xoxb-existing";
+      saveRemoteQuestionsConfig("slack", "C12345678");
+      assert.deepEqual(resolveRemoteConfig(), {
+        channel: "slack",
+        channelId: "C12345678",
+        timeoutMs: 5 * 60 * 1000,
+        pollIntervalMs: 5 * 1000,
+        token: "xoxb-existing",
+      });
+      assert.equal(isRemoteConfigured(), true);
+    });
+  } finally {
+    if (saved === undefined) delete process.env.SLACK_BOT_TOKEN;
+    else process.env.SLACK_BOT_TOKEN = saved;
+  }
+});
+
+test("resolveRemoteConfig returns null when preferences are absent (no env side-effects)", () => {
+  // Guard: ensure that with no prefs configured, resolveRemoteConfig returns null cleanly.
+  // This exercises the hydration path without auth.json present (it should no-op silently).
+  const savedHome = process.env.HOME;
+  const savedUserProfile = process.env.USERPROFILE;
+  const savedDiscord = process.env.DISCORD_BOT_TOKEN;
+  const savedSlack = process.env.SLACK_BOT_TOKEN;
+  const savedTelegram = process.env.TELEGRAM_BOT_TOKEN;
+  try {
+    // Point HOME to a nonexistent dir so auth.json lookup finds nothing.
+    process.env.HOME = "/tmp/gsd-no-such-home-for-test";
+    process.env.USERPROFILE = "/tmp/gsd-no-such-home-for-test";
+    delete process.env.DISCORD_BOT_TOKEN;
+    delete process.env.SLACK_BOT_TOKEN;
+    delete process.env.TELEGRAM_BOT_TOKEN;
+
+    const result = resolveRemoteConfig();
+    // With no prefs file, result is null — not an exception.
+    assert.equal(result, null, "resolveRemoteConfig should return null when no preferences are configured");
+  } finally {
+    process.env.HOME = savedHome;
+    process.env.USERPROFILE = savedUserProfile;
+    if (savedDiscord !== undefined) process.env.DISCORD_BOT_TOKEN = savedDiscord;
+    if (savedSlack !== undefined) process.env.SLACK_BOT_TOKEN = savedSlack;
+    if (savedTelegram !== undefined) process.env.TELEGRAM_BOT_TOKEN = savedTelegram;
+  }
+});
+
+test("remote disconnect removes active env token and disables remote config", async () => {
+  const saved = process.env.DISCORD_BOT_TOKEN;
+  try {
+    await withTempGsdHome(async () => {
+      process.env.DISCORD_BOT_TOKEN = "discord-token";
+      saveRemoteQuestionsConfig("discord", "12345678901234567");
+      assert.equal(isRemoteConfigured(), true);
+
+      const notifications: string[] = [];
+      await handleRemote("disconnect", {
+        ui: { notify(message: string) { notifications.push(message); } },
+      } as any, {} as any);
+
+      assert.equal(process.env.DISCORD_BOT_TOKEN, undefined);
+      assert.equal(resolveRemoteConfig(), null);
+      assert.ok(notifications.some((message) => message.includes("disconnected")));
+    });
+  } finally {
+    if (saved === undefined) delete process.env.DISCORD_BOT_TOKEN;
+    else process.env.DISCORD_BOT_TOKEN = saved;
+  }
 });

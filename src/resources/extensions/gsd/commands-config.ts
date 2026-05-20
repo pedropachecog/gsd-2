@@ -10,6 +10,7 @@ import type { ExtensionCommandContext } from "@gsd/pi-coding-agent";
 import { AuthStorage } from "@gsd/pi-coding-agent";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { gsdHome } from "./gsd-home.js";
 
 const LOCAL_SERVICES_LABEL = "Local services";
 const CLOUD_PROVIDERS_LABEL = "Cloud providers";
@@ -91,20 +92,26 @@ export const TOOL_KEYS: readonly ToolKeyConfig[] = [
   { id: "groq", env: "GROQ_API_KEY", label: "Groq Voice", hint: "console.groq.com", inputLabel: "API key", group: CLOUD_PROVIDERS_LABEL as ToolConfigGroup },
 ];
 
+export function getStoredToolKey(auth: AuthStorage, providerId: string): string | undefined {
+  const creds = auth.getCredentialsForProvider(providerId);
+  const cred = creds.find((c) => c.type === "api_key" && c.key);
+  return cred?.type === "api_key" ? cred.key : undefined;
+}
+
 /**
  * Load provider and service values from auth.json into environment variables.
  * Called at session startup to ensure integrations have access to their config.
  */
 export function loadToolApiKeys(): void {
   try {
-    const authPath = join(process.env.HOME ?? "", ".gsd", "agent", "auth.json");
+    const authPath = join(gsdHome(), "agent", "auth.json");
     if (!existsSync(authPath)) return;
 
     const auth = AuthStorage.create(authPath);
     for (const tool of TOOL_KEYS) {
-      const cred = auth.get(tool.id);
-      if (cred && cred.type === "api_key" && cred.key && !process.env[tool.env]) {
-        process.env[tool.env] = cred.key;
+      const key = getStoredToolKey(auth, tool.id);
+      if (key && !process.env[tool.env]) {
+        process.env[tool.env] = key;
       }
     }
   } catch {
@@ -113,7 +120,7 @@ export function loadToolApiKeys(): void {
 }
 
 export function getConfigAuthStorage(): AuthStorage {
-  const authPath = join(process.env.HOME ?? "", ".gsd", "agent", "auth.json");
+  const authPath = join(gsdHome(), "agent", "auth.json");
   mkdirSync(dirname(authPath), { recursive: true });
   return AuthStorage.create(authPath);
 }
@@ -127,7 +134,7 @@ export async function handleConfig(ctx: ExtensionCommandContext): Promise<void> 
     statusLines.push(group === CLOUD_PROVIDERS_LABEL ? `\n${group}` : group);
     if (group === CLOUD_PROVIDERS_LABEL) statusLines.push(`  ${CLOUD_BOUNDARY_COPY}`);
     for (const tool of TOOL_KEYS.filter((entry) => entry.group === group)) {
-      const hasKey = !!process.env[tool.env] || !!(auth.get(tool.id) as { key?: string })?.key;
+      const hasKey = !!process.env[tool.env] || !!getStoredToolKey(auth, tool.id);
       const action = tool.inputLabel === "API key" ? `get key at ${tool.hint}` : `set ${tool.inputLabel} (${tool.hint})`;
       statusLines.push(`  ${hasKey ? "\u2713" : "\u2717"} ${tool.label}${hasKey ? "" : ` \u2014 ${action}`}`);
     }
@@ -136,7 +143,7 @@ export async function handleConfig(ctx: ExtensionCommandContext): Promise<void> 
 
   // Ask which tools to configure
   const options = TOOL_KEYS.map(t => {
-    const hasKey = !!process.env[t.env] || !!(auth.get(t.id) as { key?: string })?.key;
+    const hasKey = !!process.env[t.env] || !!getStoredToolKey(auth, t.id);
     return `${t.label} ${hasKey ? "(configured \u2713)" : "(not set)"}`;
   });
   options.push("(done)");

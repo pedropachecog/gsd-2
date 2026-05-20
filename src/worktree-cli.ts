@@ -23,11 +23,11 @@ import { createJiti } from '@mariozechner/jiti'
 import { fileURLToPath } from 'node:url'
 import { generateWorktreeName } from './worktree-name-gen.js'
 import { existsSync } from 'node:fs'
-import { resolveBundledSourceResource } from './bundled-resource-path.js'
+import { resolveBundledGsdExtensionModule } from './bundled-resource-path.js'
 
 const jiti = createJiti(fileURLToPath(import.meta.url), { interopDefault: true, debug: false })
 const gsdExtensionPath = (...segments: string[]) =>
-  resolveBundledSourceResource(import.meta.url, 'extensions', 'gsd', ...segments)
+  resolveBundledGsdExtensionModule(import.meta.url, segments.join('/'))
 
 // Lazily-loaded extension modules (loaded once on first use via jiti)
 let _ext: ExtensionModules | null = null
@@ -35,10 +35,10 @@ let _ext: ExtensionModules | null = null
 interface ExtensionModules {
   createWorktree: (basePath: string, name: string) => { path: string; branch: string }
   listWorktrees: (basePath: string) => Array<{ name: string; path: string; branch: string }>
-  removeWorktree: (basePath: string, name: string, opts?: { deleteBranch?: boolean }) => void
-  mergeWorktreeToMain: (basePath: string, name: string, commitMessage: string) => void
-  diffWorktreeAll: (basePath: string, name: string) => { added: any[]; modified: any[]; removed: any[] }
-  diffWorktreeNumstat: (basePath: string, name: string) => Array<{ added: number; removed: number }>
+  removeWorktree: (basePath: string, name: string, opts?: { deleteBranch?: boolean; branch?: string }) => void
+  mergeWorktreeToMain: (basePath: string, name: string, commitMessage: string, branch?: string) => void
+  diffWorktreeAll: (basePath: string, name: string, branch?: string) => WorktreeDiff
+  diffWorktreeNumstat: (basePath: string, name: string, branch?: string) => Array<{ added: number; removed: number }>
   worktreeBranchName: (name: string) => string
   worktreePath: (basePath: string, name: string) => string
   runWorktreePostCreateHook: (basePath: string, wtPath: string) => string | null
@@ -47,16 +47,63 @@ interface ExtensionModules {
   nativeCommitCountBetween: (basePath: string, from: string, to: string) => number
   inferCommitType: (name: string) => string
   autoCommitCurrentBranch: (wtPath: string, reason: string, name: string) => void
+  resolveWorktreeProjectRoot: (basePath: string) => string
+}
+
+interface WorktreeDiff {
+  added: string[]
+  modified: string[]
+  removed: string[]
+}
+
+interface WorktreeManagerModule {
+  createWorktree: ExtensionModules['createWorktree']
+  listWorktrees: ExtensionModules['listWorktrees']
+  removeWorktree: ExtensionModules['removeWorktree']
+  mergeWorktreeToMain: ExtensionModules['mergeWorktreeToMain']
+  diffWorktreeAll: ExtensionModules['diffWorktreeAll']
+  diffWorktreeNumstat: ExtensionModules['diffWorktreeNumstat']
+  worktreeBranchName: ExtensionModules['worktreeBranchName']
+  worktreePath: ExtensionModules['worktreePath']
+}
+
+interface AutoWorktreeModule {
+  runWorktreePostCreateHook: ExtensionModules['runWorktreePostCreateHook']
+}
+
+interface NativeGitBridgeModule {
+  nativeHasChanges: ExtensionModules['nativeHasChanges']
+  nativeDetectMainBranch: ExtensionModules['nativeDetectMainBranch']
+  nativeCommitCountBetween: ExtensionModules['nativeCommitCountBetween']
+}
+
+interface GitServiceModule {
+  inferCommitType: ExtensionModules['inferCommitType']
+}
+
+interface WorktreeModule {
+  autoCommitCurrentBranch: ExtensionModules['autoCommitCurrentBranch']
+  resolveWorktreeProjectRoot: ExtensionModules['resolveWorktreeProjectRoot']
+}
+
+function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function logDebugFailure(scope: string, error: unknown): void {
+  if (process.env.GSD_DEBUG === '1') {
+    process.stderr.write(chalk.dim(`[gsd] ${scope} failed: ${toErrorMessage(error)}\n`))
+  }
 }
 
 async function loadExtensionModules(): Promise<ExtensionModules> {
   if (_ext) return _ext
   const [wtMgr, autoWt, gitBridge, gitSvc, wt] = await Promise.all([
-    jiti.import(gsdExtensionPath('worktree-manager.ts'), {}) as Promise<any>,
-    jiti.import(gsdExtensionPath('auto-worktree.ts'), {}) as Promise<any>,
-    jiti.import(gsdExtensionPath('native-git-bridge.ts'), {}) as Promise<any>,
-    jiti.import(gsdExtensionPath('git-service.ts'), {}) as Promise<any>,
-    jiti.import(gsdExtensionPath('worktree.ts'), {}) as Promise<any>,
+    jiti.import(gsdExtensionPath('worktree-manager.ts'), {}) as Promise<WorktreeManagerModule>,
+    jiti.import(gsdExtensionPath('auto-worktree.ts'), {}) as Promise<AutoWorktreeModule>,
+    jiti.import(gsdExtensionPath('native-git-bridge.ts'), {}) as Promise<NativeGitBridgeModule>,
+    jiti.import(gsdExtensionPath('git-service.ts'), {}) as Promise<GitServiceModule>,
+    jiti.import(gsdExtensionPath('worktree.ts'), {}) as Promise<WorktreeModule>,
   ])
   _ext = {
     createWorktree: wtMgr.createWorktree,
@@ -73,6 +120,7 @@ async function loadExtensionModules(): Promise<ExtensionModules> {
     nativeCommitCountBetween: gitBridge.nativeCommitCountBetween,
     inferCommitType: gitSvc.inferCommitType,
     autoCommitCurrentBranch: wt.autoCommitCurrentBranch,
+    resolveWorktreeProjectRoot: wt.resolveWorktreeProjectRoot,
   }
   return _ext
 }
@@ -93,27 +141,33 @@ interface WorktreeStatus {
 
 // ─── Status Helpers ─────────────────────────────────────────────────────────
 
-function getWorktreeStatus(ext: ExtensionModules, basePath: string, name: string, wtPath: string): WorktreeStatus {
-  const diff = ext.diffWorktreeAll(basePath, name)
-  const numstat = ext.diffWorktreeNumstat(basePath, name)
+function getWorktreeStatus(ext: ExtensionModules, basePath: string, name: string, wtPath: string, branch: string): WorktreeStatus {
+  const diff = ext.diffWorktreeAll(basePath, name, branch)
+  const numstat = ext.diffWorktreeNumstat(basePath, name, branch)
   const filesChanged = diff.added.length + diff.modified.length + diff.removed.length
   let linesAdded = 0
   let linesRemoved = 0
   for (const s of numstat) { linesAdded += s.added; linesRemoved += s.removed }
 
   let uncommitted = false
-  try { uncommitted = existsSync(wtPath) && ext.nativeHasChanges(wtPath) } catch { /* */ }
+  try {
+    uncommitted = existsSync(wtPath) && ext.nativeHasChanges(wtPath)
+  } catch (error) {
+    logDebugFailure('native worktree dirty check', error)
+  }
 
   let commits = 0
   try {
     const mainBranch = ext.nativeDetectMainBranch(basePath)
-    commits = ext.nativeCommitCountBetween(basePath, mainBranch, ext.worktreeBranchName(name))
-  } catch { /* */ }
+    commits = ext.nativeCommitCountBetween(basePath, mainBranch, branch)
+  } catch (error) {
+    logDebugFailure('native commit count', error)
+  }
 
   return {
     name,
     path: wtPath,
-    branch: ext.worktreeBranchName(name),
+    branch,
     exists: existsSync(wtPath),
     filesChanged,
     linesAdded,
@@ -148,6 +202,7 @@ function formatStatus(s: WorktreeStatus): string {
 
 async function handleList(basePath: string): Promise<void> {
   const ext = await loadExtensionModules()
+  basePath = ext.resolveWorktreeProjectRoot(basePath)
   const worktrees = ext.listWorktrees(basePath)
 
   if (worktrees.length === 0) {
@@ -157,7 +212,7 @@ async function handleList(basePath: string): Promise<void> {
 
   process.stderr.write(chalk.bold('\nWorktrees\n\n'))
   for (const wt of worktrees) {
-    const status = getWorktreeStatus(ext, basePath, wt.name, wt.path)
+    const status = getWorktreeStatus(ext, basePath, wt.name, wt.path, wt.branch)
     process.stderr.write(formatStatus(status) + '\n\n')
   }
 }
@@ -166,6 +221,7 @@ async function handleList(basePath: string): Promise<void> {
 
 async function handleMerge(basePath: string, args: string[]): Promise<void> {
   const ext = await loadExtensionModules()
+  basePath = ext.resolveWorktreeProjectRoot(basePath)
   const name = args[0]
   if (!name) {
     // If only one worktree exists, merge it
@@ -189,11 +245,11 @@ async function doMerge(ext: ExtensionModules, basePath: string, name: string): P
     process.exit(1)
   }
 
-  const status = getWorktreeStatus(ext, basePath, name, wt.path)
+  const status = getWorktreeStatus(ext, basePath, name, wt.path, wt.branch)
   if (status.filesChanged === 0 && !status.uncommitted) {
     process.stderr.write(chalk.dim(`Worktree "${name}" has no changes to merge.\n`))
     // Clean up empty worktree
-    ext.removeWorktree(basePath, name, { deleteBranch: true })
+    ext.removeWorktree(basePath, name, { deleteBranch: true, branch: wt.branch })
     process.stderr.write(chalk.green(`Removed empty worktree ${chalk.bold(name)}.\n`))
     return
   }
@@ -203,18 +259,20 @@ async function doMerge(ext: ExtensionModules, basePath: string, name: string): P
     try {
       ext.autoCommitCurrentBranch(wt.path, 'worktree-merge', name)
       process.stderr.write(chalk.dim('  Auto-committed dirty work before merge.\n'))
-    } catch { /* best-effort */ }
+    } catch (error) {
+      process.stderr.write(chalk.yellow(`  Auto-commit before merge failed: ${toErrorMessage(error)}\n`))
+    }
   }
 
   const commitType = ext.inferCommitType(name)
-  const commitMessage = `${commitType}(${name}): merge worktree ${name}`
+  const commitMessage = `${commitType}: merge worktree ${name}\n\nGSD-Worktree: ${name}`
 
   process.stderr.write(`\nMerging ${chalk.bold.cyan(name)} → ${chalk.magenta(ext.nativeDetectMainBranch(basePath))}\n`)
   process.stderr.write(chalk.dim(`  ${status.filesChanged} files, ${chalk.green(`+${status.linesAdded}`)} ${chalk.red(`-${status.linesRemoved}`)}\n\n`))
 
   try {
-    ext.mergeWorktreeToMain(basePath, name, commitMessage)
-    ext.removeWorktree(basePath, name, { deleteBranch: true })
+    ext.mergeWorktreeToMain(basePath, name, commitMessage, wt.branch)
+    ext.removeWorktree(basePath, name, { deleteBranch: true, branch: wt.branch })
     process.stderr.write(chalk.green(`✓ Merged and cleaned up ${chalk.bold(name)}\n`))
     process.stderr.write(chalk.dim(`  commit: ${commitMessage}\n`))
   } catch (err) {
@@ -229,6 +287,7 @@ async function doMerge(ext: ExtensionModules, basePath: string, name: string): P
 
 async function handleClean(basePath: string): Promise<void> {
   const ext = await loadExtensionModules()
+  basePath = ext.resolveWorktreeProjectRoot(basePath)
   const worktrees = ext.listWorktrees(basePath)
   if (worktrees.length === 0) {
     process.stderr.write(chalk.dim('No worktrees to clean.\n'))
@@ -237,14 +296,14 @@ async function handleClean(basePath: string): Promise<void> {
 
   let cleaned = 0
   for (const wt of worktrees) {
-    const status = getWorktreeStatus(ext, basePath, wt.name, wt.path)
+    const status = getWorktreeStatus(ext, basePath, wt.name, wt.path, wt.branch)
     if (status.filesChanged === 0 && !status.uncommitted) {
       try {
-        ext.removeWorktree(basePath, wt.name, { deleteBranch: true })
+        ext.removeWorktree(basePath, wt.name, { deleteBranch: true, branch: wt.branch })
         process.stderr.write(chalk.green(`  ✓ Removed ${chalk.bold(wt.name)} (clean)\n`))
         cleaned++
-      } catch {
-        process.stderr.write(chalk.yellow(`  ✗ Failed to remove ${wt.name}\n`))
+      } catch (error) {
+        process.stderr.write(chalk.yellow(`  ✗ Failed to remove ${wt.name}: ${toErrorMessage(error)}\n`))
       }
     } else {
       process.stderr.write(chalk.dim(`  ─ Kept ${chalk.bold(wt.name)} (${status.filesChanged} changed files)\n`))
@@ -258,6 +317,7 @@ async function handleClean(basePath: string): Promise<void> {
 
 async function handleRemove(basePath: string, args: string[]): Promise<void> {
   const ext = await loadExtensionModules()
+  basePath = ext.resolveWorktreeProjectRoot(basePath)
   const name = args[0]
   if (!name) {
     process.stderr.write(chalk.red('Usage: gsd worktree remove <name>\n'))
@@ -271,7 +331,7 @@ async function handleRemove(basePath: string, args: string[]): Promise<void> {
     process.exit(1)
   }
 
-  const status = getWorktreeStatus(ext, basePath, name, wt.path)
+  const status = getWorktreeStatus(ext, basePath, name, wt.path, wt.branch)
   if (status.filesChanged > 0 || status.uncommitted) {
     process.stderr.write(chalk.yellow(`⚠ Worktree "${name}" has unmerged changes (${status.filesChanged} files).\n`))
     process.stderr.write(chalk.yellow('  Use --force to remove anyway, or merge first: gsd worktree merge ' + name + '\n'))
@@ -280,7 +340,7 @@ async function handleRemove(basePath: string, args: string[]): Promise<void> {
     }
   }
 
-  ext.removeWorktree(basePath, name, { deleteBranch: true })
+  ext.removeWorktree(basePath, name, { deleteBranch: true, branch: wt.branch })
   process.stderr.write(chalk.green(`✓ Removed worktree ${chalk.bold(name)}\n`))
 }
 
@@ -288,14 +348,18 @@ async function handleRemove(basePath: string, args: string[]): Promise<void> {
 
 async function handleStatusBanner(basePath: string): Promise<void> {
   const ext = await loadExtensionModules()
+  basePath = ext.resolveWorktreeProjectRoot(basePath)
   const worktrees = ext.listWorktrees(basePath)
   if (worktrees.length === 0) return
 
   const withChanges = worktrees.filter(wt => {
     try {
-      const diff = ext.diffWorktreeAll(basePath, wt.name)
+      const diff = ext.diffWorktreeAll(basePath, wt.name, wt.branch)
       return diff.added.length + diff.modified.length + diff.removed.length > 0
-    } catch { return false }
+    } catch (error) {
+      logDebugFailure(`status scan for ${wt.name}`, error)
+      return false
+    }
   })
 
   if (withChanges.length === 0) return
@@ -314,16 +378,19 @@ async function handleStatusBanner(basePath: string): Promise<void> {
 
 async function handleWorktreeFlag(worktreeFlag: boolean | string): Promise<void> {
   const ext = await loadExtensionModules()
-  const basePath = process.cwd()
+  const basePath = ext.resolveWorktreeProjectRoot(process.cwd())
 
   // gsd -w (no name) — resume most recent worktree with changes, or create new
   if (worktreeFlag === true) {
     const existing = ext.listWorktrees(basePath)
     const withChanges = existing.filter(wt => {
       try {
-        const diff = ext.diffWorktreeAll(basePath, wt.name)
+        const diff = ext.diffWorktreeAll(basePath, wt.name, wt.branch)
         return diff.added.length + diff.modified.length + diff.removed.length > 0
-      } catch { return false }
+      } catch (error) {
+        logDebugFailure(`worktree -w scan for ${wt.name}`, error)
+        return false
+      }
     })
 
     if (withChanges.length === 1) {
@@ -342,7 +409,7 @@ async function handleWorktreeFlag(worktreeFlag: boolean | string): Promise<void>
       // Multiple active worktrees — show them and ask user to pick
       process.stderr.write(chalk.yellow(`${withChanges.length} worktrees have unmerged changes:\n\n`))
       for (const wt of withChanges) {
-        const status = getWorktreeStatus(ext, basePath, wt.name, wt.path)
+        const status = getWorktreeStatus(ext, basePath, wt.name, wt.path, wt.branch)
         process.stderr.write(formatStatus(status) + '\n\n')
       }
       process.stderr.write(chalk.dim('Specify which one: gsd -w <name>\n'))

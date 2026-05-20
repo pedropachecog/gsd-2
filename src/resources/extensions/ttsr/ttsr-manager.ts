@@ -9,8 +9,13 @@
  * available, testing all patterns in a single DFA pass. Falls back to
  * per-rule JS RegExp iteration when the native module is not loaded.
  */
-import picomatch from "picomatch";
+import { createRequire } from "node:module";
 import { debugTime, debugCount, debugPeak } from "../gsd/debug-logger.js";
+
+const _require = createRequire(import.meta.url);
+type PicomatchMatcher = (input: string) => boolean;
+type PicomatchFn = (pattern: string) => PicomatchMatcher;
+const picomatch = _require("picomatch") as PicomatchFn;
 
 // ── Native TTSR engine (optional) ─────────────────────────────────────
 let nativeTtsr: {
@@ -65,7 +70,7 @@ export interface TtsrSettings {
 
 interface ToolScope {
 	toolName?: string;
-	pathMatcher?: picomatch.Matcher;
+	pathMatcher?: PicomatchMatcher;
 	pathPattern?: string;
 }
 
@@ -80,7 +85,7 @@ interface TtsrEntry {
 	rule: Rule;
 	conditions: RegExp[];
 	scope: TtsrScope;
-	globalPathMatchers?: picomatch.Matcher[];
+	globalPathMatchers?: PicomatchMatcher[];
 }
 
 /** Tracks when a rule was last injected (for repeat gating). */
@@ -104,6 +109,7 @@ const MAX_BUFFER_BYTES = 512 * 1024;
  * Prevents CPU spinning when deltas arrive faster than regex evaluation (#468).
  */
 const JS_FALLBACK_CHECK_INTERVAL_MS = 50;
+const JS_FALLBACK_THROTTLE_MIN_BUFFER_BYTES = 4 * 1024;
 
 const DEFAULT_SCOPE: TtsrScope = {
 	allowText: true,
@@ -147,7 +153,7 @@ export class TtsrManager {
 		return compiled;
 	}
 
-	#compileGlobalPathMatchers(globs: Rule["globs"]): picomatch.Matcher[] | undefined {
+	#compileGlobalPathMatchers(globs: Rule["globs"]): PicomatchMatcher[] | undefined {
 		if (!globs || globs.length === 0) return undefined;
 		const matchers = globs
 			.map((g) => g.trim())
@@ -239,7 +245,7 @@ export class TtsrManager {
 		return pathValue.replaceAll("\\", "/");
 	}
 
-	#matchesGlob(matcher: picomatch.Matcher, filePaths: string[] | undefined): boolean {
+	#matchesGlob(matcher: PicomatchMatcher, filePaths: string[] | undefined): boolean {
 		if (!filePaths || filePaths.length === 0) return false;
 		for (const filePath of filePaths) {
 			const normalized = this.#normalizePath(filePath);
@@ -378,7 +384,10 @@ export class TtsrManager {
 		// streams — regex on a growing buffer is O(rules × buffer_size) (#468).
 		const now = Date.now();
 		const lastCheck = this.#lastJsCheckAt.get(bufferKey) ?? 0;
-		if (now - lastCheck < JS_FALLBACK_CHECK_INTERVAL_MS) {
+		if (
+			nextBuffer.length >= JS_FALLBACK_THROTTLE_MIN_BUFFER_BYTES &&
+			now - lastCheck < JS_FALLBACK_CHECK_INTERVAL_MS
+		) {
 			stopTimer({ bufferSize: nextBuffer.length, throttled: true });
 			return [];
 		}

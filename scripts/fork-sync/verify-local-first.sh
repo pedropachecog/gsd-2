@@ -18,7 +18,7 @@ TESTS=(
   src/tests/url-utils.test.ts
   src/tests/onboarding-local-first.test.ts
   src/tests/web-onboarding-contract.test.ts
-  src/tests/web-onboarding-presentation.test.ts
+  src/tests/integration/web-onboarding-presentation.test.ts
   src/tests/integration/web-mode-onboarding.test.ts
   src/resources/extensions/gsd/tests/key-manager.test.ts
   src/resources/extensions/gsd/tests/doctor-providers.test.ts

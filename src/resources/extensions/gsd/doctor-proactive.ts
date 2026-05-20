@@ -22,9 +22,11 @@ import { abortAndReset } from "./git-self-heal.js";
 import { rebuildState } from "./doctor.js";
 import { deriveState } from "./state.js";
 import { resolveMilestoneIntegrationBranch } from "./git-service.js";
-import { nativeIsRepo } from "./native-git-bridge.js";
+import { nativeIsRepo, nativeHasChanges, nativeLastCommitEpoch, nativeGetCurrentBranch, nativeAddTracked, nativeCommit } from "./native-git-bridge.js";
 import { loadEffectiveGSDPreferences } from "./preferences.js";
 import { runEnvironmentChecks } from "./doctor-environment.js";
+import { ensureDbOpen } from "./bootstrap/dynamic-tools.js";
+import { listUnmergedGitPaths } from "./git-conflict-state.js";
 
 // ── Health Score Tracking ──────────────────────────────────────────────────
 
@@ -214,11 +216,25 @@ export interface PreDispatchHealthResult {
 export async function preDispatchHealthGate(basePath: string): Promise<PreDispatchHealthResult> {
   const issues: string[] = [];
   const fixesApplied: string[] = [];
+  const unmergedPaths = nativeIsRepo(basePath) ? listUnmergedGitPaths(basePath) : [];
+  if (unmergedPaths === null) {
+    issues.push("Failed to evaluate unresolved Git conflicts. Resolve Git/worktree state manually before resuming auto-mode.");
+    return { proceed: false, reason: issues[0], issues, fixesApplied };
+  }
+
+  if (unmergedPaths.length > 0) {
+    issues.push(
+      `Unresolved Git conflicts: ${unmergedPaths.join(", ")}. Resolve these files manually before resuming auto-mode.`,
+    );
+  }
 
   // ── Stale crash lock blocks dispatch ──
   // If a stale lock exists, the crash recovery path should handle it,
   // not a new dispatch. This prevents double-dispatch after crashes.
   try {
+    if (existsSync(join(gsdRoot(basePath), "gsd.db"))) {
+      await ensureDbOpen(basePath);
+    }
     const lock = readCrashLock(basePath);
     if (lock && !isLockProcessAlive(lock)) {
       // Auto-clear it since we're about to dispatch anyway
@@ -237,7 +253,11 @@ export async function preDispatchHealthGate(basePath: string): Promise<PreDispat
       const blockers = ["MERGE_HEAD", "rebase-apply", "rebase-merge"].filter(
         f => existsSync(join(gitDir, f)),
       );
-      if (blockers.length > 0) {
+      if (blockers.length > 0 && unmergedPaths.length > 0) {
+        issues.push(
+          `Corrupt git state: ${blockers.join(", ")} with unresolved conflicts. Resolve conflicts manually before running /gsd doctor fix.`,
+        );
+      } else if (blockers.length > 0) {
         // Try to auto-heal
         try {
           const result = abortAndReset(basePath);
@@ -293,6 +313,43 @@ export async function preDispatchHealthGate(basePath: string): Promise<PreDispat
     }
   } catch {
     // Non-fatal — dispatch continues if state/branch check fails
+  }
+
+  // ── Stale uncommitted changes — auto-snapshot before dispatch ──
+  // If the working tree is dirty and no commit has happened recently,
+  // create a safety snapshot so work isn't lost if the next unit crashes.
+  try {
+    if (nativeIsRepo(basePath)) {
+      const prefs = loadEffectiveGSDPreferences()?.preferences ?? {};
+      // `git.snapshots: false` is the canonical toggle that disables WIP
+      // snapshot commits — honour it before touching the threshold path (#4420).
+      const snapshotsEnabled = prefs.git?.snapshots !== false;
+      const thresholdMinutes = prefs.stale_commit_threshold_minutes ?? 30;
+
+      if (snapshotsEnabled && thresholdMinutes > 0 && unmergedPaths.length === 0 && nativeHasChanges(basePath)) {
+        const branch = nativeGetCurrentBranch(basePath);
+        const lastEpoch = nativeLastCommitEpoch(basePath, branch || "HEAD");
+        const nowEpoch = Math.floor(Date.now() / 1000);
+        const minutesSinceCommit = lastEpoch > 0 ? (nowEpoch - lastEpoch) / 60 : Infinity;
+
+        if (minutesSinceCommit >= thresholdMinutes) {
+          const mins = Math.floor(minutesSinceCommit);
+          try {
+            nativeAddTracked(basePath);
+            const commitMsg = `gsd snapshot: pre-dispatch, uncommitted changes after ${mins}m inactivity`;
+            const result = nativeCommit(basePath, commitMsg);
+            if (result) {
+              fixesApplied.push(`pre-dispatch: created gsd snapshot after ${mins}m of uncommitted changes`);
+            }
+          } catch {
+            // Non-blocking — snapshot failed but dispatch can continue
+            fixesApplied.push("pre-dispatch: gsd snapshot failed");
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
   }
 
   // ── Disk space check ──

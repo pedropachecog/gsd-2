@@ -1,3 +1,4 @@
+// GSD-2 + packages/pi-coding-agent/src/modes/interactive/components/config-selector.ts - Package resource selector.
 /**
  * TUI component for managing package resources (enable/disable)
  */
@@ -9,6 +10,7 @@ import {
 	type Focusable,
 	getEditorKeybindings,
 	Input,
+	Key,
 	matchesKey,
 	Spacer,
 	truncateToWidth,
@@ -346,9 +348,14 @@ class ResourceList implements Component, Focusable {
 			}
 		}
 
-		// Scroll indicator
+		// Scroll indicator — count only selectable items (exclude group/subgroup headers)
 		if (startIndex > 0 || endIndex < this.filteredItems.length) {
-			lines.push(theme.fg("dim", `  (${this.selectedIndex + 1}/${this.filteredItems.length})`));
+			const selectableItems = this.filteredItems.filter((e) => e.type === "item");
+			const selectableTotal = selectableItems.length;
+			const selectablePosition = selectableItems.findIndex(
+				(e) => this.filteredItems.indexOf(e) === this.selectedIndex,
+			);
+			lines.push(theme.fg("dim", `  (${selectablePosition + 1}/${selectableTotal})`));
 		}
 
 		return lines;
@@ -395,7 +402,7 @@ class ResourceList implements Component, Focusable {
 			this.onExit?.();
 			return;
 		}
-		if (data === " " || kb.matches(data, "selectConfirm")) {
+		if (matchesKey(data, Key.space) || kb.matches(data, "selectConfirm")) {
 			const entry = this.filteredItems[this.selectedIndex];
 			if (entry?.type === "item") {
 				const newEnabled = !entry.item.enabled;

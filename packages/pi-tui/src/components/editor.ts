@@ -1,3 +1,5 @@
+// GSD-2 + packages/pi-tui/src/components/editor.ts - Multi-line editor with autocomplete rendering.
+
 import type { AutocompleteProvider, CombinedAutocompleteProvider } from "../autocomplete.js";
 import { getEditorKeybindings } from "../keybindings.js";
 import { decodeKittyPrintable, matchesKey } from "../keys.js";
@@ -128,7 +130,17 @@ export class Editor implements Component, Focusable {
 	};
 
 	/** Focusable interface - set by TUI when focus changes */
-	focused: boolean = false;
+	private _focused: boolean = false;
+	get focused(): boolean {
+		return this._focused;
+	}
+	set focused(value: boolean) {
+		this._focused = value;
+		if (!value) {
+			this.isInPaste = false;
+			this.pasteBuffer = "";
+		}
+	}
 
 	protected tui: TUI;
 	private theme: EditorTheme;
@@ -149,6 +161,7 @@ export class Editor implements Component, Focusable {
 	private autocompleteState: "regular" | "force" | null = null;
 	private autocompletePrefix: string = "";
 	private autocompleteMaxVisible: number = 5;
+	private autocompleteRenderedRows: number = 0;
 
 	// Debounce for @ file autocomplete to prevent blocking the event loop
 	// with synchronous fuzzyFind calls on every keystroke
@@ -187,6 +200,7 @@ export class Editor implements Component, Focusable {
 
 	public onSubmit?: (text: string) => void;
 	public onChange?: (text: string) => void;
+	public onPasteImagePath?: (filePath: string) => void;
 	public disableSubmit: boolean = false;
 
 	constructor(tui: TUI, theme: EditorTheme, options: EditorOptions = {}) {
@@ -219,6 +233,7 @@ export class Editor implements Component, Focusable {
 		const newMaxVisible = Number.isFinite(maxVisible) ? Math.max(3, Math.min(20, Math.floor(maxVisible))) : 5;
 		if (this.autocompleteMaxVisible !== newMaxVisible) {
 			this.autocompleteMaxVisible = newMaxVisible;
+			this.autocompleteRenderedRows = Math.min(this.autocompleteRenderedRows, this.autocompleteMaxVisible + 1);
 			this.tui.requestRender();
 		}
 	}
@@ -376,8 +391,9 @@ export class Editor implements Component, Focusable {
 		}
 
 		// Render each visible layout line
-		// Emit hardware cursor marker only when focused and not showing autocomplete
-		const emitCursorMarker = this.focused && !this.autocompleteState;
+		// Keep the hardware cursor anchored while autocomplete is open so IME
+		// candidate windows still attach to the editor caret.
+		const emitCursorMarker = this.focused;
 
 		for (const layoutLine of visibleLines) {
 			let displayText = layoutLine.text;
@@ -434,10 +450,15 @@ export class Editor implements Component, Focusable {
 		// Add autocomplete list if active
 		if (this.autocompleteState && this.autocompleteList) {
 			const autocompleteResult = this.autocompleteList.render(contentWidth);
+			this.autocompleteRenderedRows = Math.max(this.autocompleteRenderedRows, autocompleteResult.length);
+			const reservedRows = Math.min(this.autocompleteRenderedRows, this.autocompleteMaxVisible + 1);
 			for (const line of autocompleteResult) {
 				const lineWidth = visibleWidth(line);
 				const linePadding = " ".repeat(Math.max(0, contentWidth - lineWidth));
 				result.push(`${leftPadding}${line}${linePadding}${rightPadding}`);
+			}
+			for (let i = autocompleteResult.length; i < reservedRows; i++) {
+				result.push(`${leftPadding}${" ".repeat(contentWidth)}${rightPadding}`);
 			}
 		}
 
@@ -1018,9 +1039,30 @@ export class Editor implements Component, Focusable {
 		}, Editor.AUTOCOMPLETE_DEBOUNCE_MS);
 	}
 
+	/**
+	 * Image file extensions recognized when pasted as a file path.
+	 *
+	 * Restricted to formats commonly accepted by AI vision APIs and that have
+	 * reliable magic-byte signatures for content verification. SVG is excluded
+	 * (XML/JS-bearing); BMP/TIFF/HEIC/HEIF/AVIF excluded for compatibility and
+	 * verification simplicity — users can convert before pasting.
+	 *
+	 * Detection assumes terminal emulators (iTerm2, Warp, etc.) paste a single
+	 * absolute file path on drag-drop. Multi-line pastes and bare extensions
+	 * are intentionally not matched.
+	 */
+	private static readonly IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp)$/i;
+
 	private handlePaste(pastedText: string): void {
 		this.historyIndex = -1; // Exit history browsing mode
 		this.lastAction = null;
+
+		// Detect pasted image file paths (from terminal emulators like iTerm2)
+		const trimmed = pastedText.trim();
+		if (this.onPasteImagePath && !trimmed.includes("\n") && Editor.IMAGE_EXTENSIONS.test(trimmed)) {
+			this.onPasteImagePath(trimmed);
+			return;
+		}
 
 		this.pushUndoSnapshot();
 
@@ -2063,6 +2105,7 @@ https://github.com/EsotericSoftware/spine-runtimes/actions/runs/19536643416/job/
 		this.autocompleteState = null;
 		this.autocompleteList = undefined;
 		this.autocompletePrefix = "";
+		this.autocompleteRenderedRows = 0;
 		this.clearAutocompleteDebounce();
 	}
 

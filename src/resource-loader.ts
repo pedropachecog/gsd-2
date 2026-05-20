@@ -1,12 +1,21 @@
-import { DefaultResourceLoader } from '@gsd/pi-coding-agent'
+import type { DefaultResourceLoader as DefaultResourceLoaderType } from '@gsd/pi-coding-agent'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compareSemver } from './update-check.js'
 import { discoverExtensionEntryPaths } from './extension-discovery.js'
 import { loadRegistry, readManifestFromEntryPath, isExtensionEnabled, ensureRegistryEntries } from './extension-registry.js'
+import { resolveBundledResourcesDirFromPackageRoot } from './bundled-resource-path.js'
+
+type PiCodingAgentModule = typeof import('@gsd/pi-coding-agent')
+
+let piCodingAgentModulePromise: Promise<PiCodingAgentModule> | undefined
+
+function loadPiCodingAgentModule(): Promise<PiCodingAgentModule> {
+  return (piCodingAgentModulePromise ??= import('@gsd/pi-coding-agent'))
+}
 
 // Resolve resources directory — prefer dist/resources/ (stable, set at build time)
 // over src/resources/ (live working tree, changes with git branch).
@@ -17,16 +26,10 @@ import { loadRegistry, readManifestFromEntryPath, isExtensionEnabled, ensureRegi
 // dist/resources/ is populated by the build step (`npm run copy-resources`) and
 // reflects the built state, not the currently checked-out branch.
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const distResources = join(packageRoot, 'dist', 'resources')
-const srcResources = join(packageRoot, 'src', 'resources')
-// Use dist/resources only if it has the full expected structure.
-// A partial build (tsc without copy-resources) creates dist/resources/extensions/
-// but not agents/ or skills/, causing initResources to sync from an incomplete source.
-const resourcesDir = (existsSync(distResources) && existsSync(join(distResources, 'agents')))
-  ? distResources
-  : srcResources
+const resourcesDir = resolveBundledResourcesDirFromPackageRoot(packageRoot)
 const bundledExtensionsDir = join(resourcesDir, 'extensions')
 const resourceVersionManifestName = 'managed-resources.json'
+const resourceFingerprintFileName = '.managed-resources-content-hash'
 
 interface ManagedResourceManifest {
   gsdVersion: string
@@ -53,6 +56,10 @@ export { discoverExtensionEntryPaths } from './extension-discovery.js'
 export function getExtensionKey(entryPath: string, extensionsDir: string): string {
   const relPath = relative(extensionsDir, entryPath)
   return relPath.split(/[\\/]/)[0].replace(/\.(?:ts|js)$/, '')
+}
+
+function stripSemverBuildMetadata(version: string): string {
+  return version.trim().replace(/^v/, '').split(/[+-]/, 1)[0] || '0.0.0'
 }
 
 function getManagedResourceManifestPath(agentDir: string): string {
@@ -87,9 +94,13 @@ function writeManagedResourceManifest(agentDir: string): void {
       installedExtensionDirs = entries
         .filter(e => e.isDirectory())
         .filter(e => {
-          // Only track directories that are actual extensions (contain index.js or index.ts)
+          // Track directories that are actual extensions — identified by an
+          // index.js/index.ts entry point OR an extension-manifest.json (e.g.
+          // remote-questions which uses mod.ts instead of index.ts).
           const dirPath = join(bundledExtensionsDir, e.name)
-          return existsSync(join(dirPath, 'index.js')) || existsSync(join(dirPath, 'index.ts'))
+          return existsSync(join(dirPath, 'index.js'))
+            || existsSync(join(dirPath, 'index.ts'))
+            || existsSync(join(dirPath, 'extension-manifest.json'))
         })
         .map(e => e.name)
     }
@@ -98,7 +109,7 @@ function writeManagedResourceManifest(agentDir: string): void {
   const manifest: ManagedResourceManifest = {
     gsdVersion: getBundledGsdVersion(),
     syncedAt: Date.now(),
-    contentHash: computeResourceFingerprint(),
+    contentHash: getCurrentResourceFingerprint(),
     installedExtensionRootFiles,
     installedExtensionDirs,
   }
@@ -123,31 +134,62 @@ function readManagedResourceManifest(agentDir: string): ManagedResourceManifest 
 }
 
 /**
- * Computes a lightweight content fingerprint of the bundled resources directory.
+ * Computes a content fingerprint of a resources directory (defaults to the
+ * bundled resourcesDir).
  *
- * Walks all files under resourcesDir and hashes their relative paths + sizes.
- * This catches same-version content changes (npm link dev workflow, hotfixes
- * within a release) without the cost of reading every file's contents.
+ * Walks all files under `rootDir` and hashes `${relativePath}:${sha256(contents)}`
+ * for each one. Using the file *contents* — not size — is what distinguishes
+ * this from the earlier implementation and closes #4787: a same-size edit
+ * (e.g. swapping one word for another word of the same byte length) produces
+ * a different file hash, bumps the aggregate fingerprint, and therefore
+ * triggers a full resync in `initResources`. The old path+size approach
+ * silently cached stale prompts across upgrades.
  *
- * ~1ms for a typical resources tree (~100 files) — just stat calls, no reads.
+ * Cost is ~1-2ms for a typical resources tree (~100 small .md files) —
+ * still negligible at startup. Files are streamed via `readFileSync` but
+ * bundled prompts are tiny so this is fine.
+ *
+ * Exported for unit tests and for callers that want to check a different
+ * directory (e.g. pre-install verification).
  */
-function computeResourceFingerprint(): string {
+export function computeResourceFingerprint(rootDir: string = resourcesDir): string {
   const entries: string[] = []
-  collectFileEntries(resourcesDir, resourcesDir, entries)
+  collectFileEntries(rootDir, rootDir, entries)
   entries.sort()
   return createHash('sha256').update(entries.join('\n')).digest('hex').slice(0, 16)
+}
+
+function getCurrentResourceFingerprint(): string {
+  try {
+    const precomputed = readFileSync(join(resourcesDir, resourceFingerprintFileName), 'utf-8').trim()
+    if (/^[a-f0-9]{16}$/i.test(precomputed)) {
+      return precomputed
+    }
+  } catch {
+    // Source-tree and partial-build workflows may not have a precomputed hash.
+  }
+  return computeResourceFingerprint()
 }
 
 function collectFileEntries(dir: string, root: string, out: string[]): void {
   if (!existsSync(dir)) return
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === resourceFingerprintFileName) continue
     const fullPath = join(dir, entry.name)
     if (entry.isDirectory()) {
       collectFileEntries(fullPath, root, out)
     } else {
       const rel = relative(root, fullPath)
-      const size = statSync(fullPath).size
-      out.push(`${rel}:${size}`)
+      // Hash the file contents — see function doc for #4787 rationale.
+      let contentHash: string
+      try {
+        contentHash = createHash('sha256').update(readFileSync(fullPath)).digest('hex')
+      } catch {
+        // Unreadable file — fall back to a stable marker so the entry still
+        // contributes to the aggregate hash and future reads will re-hash.
+        contentHash = 'unreadable'
+      }
+      out.push(`${rel}:${contentHash}`)
     }
   }
 }
@@ -158,7 +200,12 @@ export function getNewerManagedResourceVersion(agentDir: string, currentVersion:
   if (!managedVersion) {
     return null
   }
-  return compareSemver(managedVersion, currentVersion) > 0 ? managedVersion : null
+  // Managed resources stamped from the same release line should remain usable
+  // against local dev binaries like 2.78.1-dev.<sha>.
+  return compareSemver(
+    stripSemverBuildMetadata(managedVersion),
+    stripSemverBuildMetadata(currentVersion),
+  ) > 0 ? managedVersion : null
 }
 
 /**
@@ -215,7 +262,7 @@ function makeTreeWritable(dirPath: string): void {
  * 3. Copies source into destination.
  * 4. Makes the result writable for the next upgrade cycle.
  */
-function syncResourceDir(srcDir: string, destDir: string): void {
+export function syncResourceDir(srcDir: string, destDir: string): void {
   makeTreeWritable(destDir)
   if (existsSync(srcDir)) {
     pruneStaleSiblingFiles(srcDir, destDir)
@@ -283,33 +330,147 @@ function copyDirRecursive(src: string, dest: string): void {
  * ~/.gsd/agent/extensions/ have no ancestor node_modules, so imports of
  * @gsd/* packages fail. The symlink makes Node's standard resolution find
  * them without requiring every call site to use jiti.
+ *
+ * Layout differences by install method:
+ * - Source/monorepo: packageRoot/node_modules has everything → simple symlink
+ * - npm/bun global: deps hoisted to dirname(packageRoot), including @gsd/* → simple symlink
+ * - pnpm global: external deps hoisted, but @gsd/* stays in packageRoot/node_modules
+ *   → merged directory with symlinks from both roots (#3529, #3564)
  */
 function ensureNodeModulesSymlink(agentDir: string): void {
   const agentNodeModules = join(agentDir, 'node_modules')
-  const gsdNodeModules = join(packageRoot, 'node_modules')
+  const internalNodeModules = join(packageRoot, 'node_modules')
+  const hoistedNodeModules = dirname(packageRoot)
+  const isGlobalInstall = basename(hoistedNodeModules) === 'node_modules'
 
+  if (!isGlobalInstall) {
+    // Source/monorepo: internal node_modules has everything
+    reconcileSymlink(agentNodeModules, internalNodeModules)
+    return
+  }
+
+  // Global install: check if workspace scopes (@gsd/*) are hoisted.
+  // npm/bun hoist everything; pnpm keeps workspace packages internal.
+  if (!hasMissingWorkspaceScopes(hoistedNodeModules, internalNodeModules)) {
+    // Everything is hoisted — simple symlink to parent node_modules
+    reconcileSymlink(agentNodeModules, hoistedNodeModules)
+    return
+  }
+
+  // pnpm-style layout: create a real directory merging both roots
+  reconcileMergedNodeModules(agentNodeModules, hoistedNodeModules, internalNodeModules)
+}
+
+/** Check if any @gsd* scopes exist in internal but not in hoisted node_modules */
+export function hasMissingWorkspaceScopes(hoisted: string, internal: string): boolean {
+  if (!existsSync(internal)) return false
   try {
-    const stat = lstatSync(agentNodeModules)
+    for (const entry of readdirSync(internal, { withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name.startsWith('@gsd') &&
+          !existsSync(join(hoisted, entry.name))) {
+        return true
+      }
+    }
+  } catch { /* non-fatal */ }
+  return false
+}
 
+/** Ensure a symlink at `link` points to `target`, fixing stale/wrong entries */
+function reconcileSymlink(link: string, target: string): void {
+  try {
+    const stat = lstatSync(link)
     if (stat.isSymbolicLink()) {
-      const existing = readlinkSync(agentNodeModules)
-      // Symlink exists — verify it points to the correct, existing target
-      if (existing === gsdNodeModules && existsSync(agentNodeModules)) return  // correct and target exists
-      // Stale or wrong target — remove and recreate
-      unlinkSync(agentNodeModules)
+      const existing = readlinkSync(link)
+      if (existing === target && existsSync(link)) return  // correct and target exists
+      unlinkSync(link)
     } else {
-      // Real directory (not a symlink) is blocking — remove it
-      rmSync(agentNodeModules, { recursive: true, force: true })
+      // Real directory (or merged dir from previous pnpm fix) — remove it
+      rmSync(link, { recursive: true, force: true })
     }
   } catch {
-    // lstatSync throws if path doesn't exist — that's fine, we'll create below
+    // lstatSync throws if path doesn't exist — fine, we'll create below
   }
 
   try {
-    symlinkSync(gsdNodeModules, agentNodeModules, 'junction')
+    symlinkSync(target, link, 'junction')
   } catch (err) {
-    // This failure makes GSD non-functional — extensions can't resolve @gsd/* packages
-    console.error(`[gsd] WARN: Failed to symlink ${agentNodeModules} → ${gsdNodeModules}: ${err instanceof Error ? err.message : err}`)
+    console.error(`[gsd] WARN: Failed to symlink ${link} → ${target}: ${err instanceof Error ? err.message : err}`)
+  }
+}
+
+/**
+ * Create a real node_modules directory containing symlinks from both the
+ * hoisted root (external deps) and internal root (@gsd/* workspace packages).
+ * Used for pnpm global installs where @gsd/* isn't hoisted.
+ */
+export function reconcileMergedNodeModules(
+  agentNodeModules: string,
+  hoisted: string,
+  internal: string,
+): void {
+  // Fast path: if already merged for this packageRoot + same directory contents, skip.
+  // The fingerprint includes entry names from both roots so `pnpm add/remove` triggers rebuild.
+  const marker = join(agentNodeModules, '.gsd-merged')
+  const fingerprint = mergedFingerprint(hoisted, internal)
+  try {
+    if (existsSync(marker) && readFileSync(marker, 'utf-8').trim() === fingerprint) return
+  } catch { /* rebuild */ }
+
+  // Remove any existing symlink or stale merged directory
+  try {
+    const stat = lstatSync(agentNodeModules)
+    if (stat.isSymbolicLink()) {
+      unlinkSync(agentNodeModules)
+    } else {
+      rmSync(agentNodeModules, { recursive: true, force: true })
+    }
+  } catch { /* doesn't exist */ }
+
+  mkdirSync(agentNodeModules, { recursive: true })
+
+  let linkedCount = 0
+
+  // Symlink entries from the hoisted node_modules (external deps)
+  try {
+    for (const entry of readdirSync(hoisted, { withFileTypes: true })) {
+      // Skip the gsd-pi package itself and dotfiles
+      if (entry.name === basename(packageRoot)) continue
+      if (entry.name.startsWith('.')) continue
+      try { symlinkSync(join(hoisted, entry.name), join(agentNodeModules, entry.name), 'junction'); linkedCount++ } catch { /* skip individual */ }
+    }
+  } catch (err) {
+    console.error(`[gsd] WARN: Failed to read hoisted node_modules at ${hoisted}: ${err instanceof Error ? err.message : err}`)
+  }
+
+  // Overlay internal node_modules entries that weren't hoisted.
+  // This covers @gsd/* workspace packages AND optional deps like
+  // @anthropic-ai/claude-agent-sdk that npm keeps internal.
+  try {
+    for (const entry of readdirSync(internal, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue
+      const link = join(agentNodeModules, entry.name)
+      // Replace hoisted symlink with internal version (internal takes precedence)
+      try { lstatSync(link); unlinkSync(link) } catch { /* didn't exist — will create below */ }
+      try { symlinkSync(join(internal, entry.name), link, 'junction'); linkedCount++ } catch { /* skip individual */ }
+    }
+  } catch (err) {
+    console.error(`[gsd] WARN: Failed to read internal node_modules at ${internal}: ${err instanceof Error ? err.message : err}`)
+  }
+
+  // Only stamp marker if we actually linked something — avoids caching a broken state
+  if (linkedCount > 0) {
+    try { writeFileSync(marker, fingerprint) } catch { /* non-fatal */ }
+  }
+}
+
+/** Build a cache fingerprint from packageRoot + sorted entry names of both directories */
+export function mergedFingerprint(hoisted: string, internal: string): string {
+  try {
+    const h = readdirSync(hoisted).sort().join(',')
+    const i = readdirSync(internal).sort().join(',')
+    return `${packageRoot}\n${h}\n${i}`
+  } catch {
+    return packageRoot  // fallback: at least invalidate on version change
   }
 }
 
@@ -369,6 +530,16 @@ function pruneRemovedBundledExtensions(
     }
   }
 
+  // Sweep-based: also remove any installed extension subdirectory not in the current bundle,
+  // even if it was never tracked in the manifest (e.g. installed by a pre-manifest version).
+  try {
+    if (existsSync(extensionsDir)) {
+      for (const e of readdirSync(extensionsDir, { withFileTypes: true })) {
+        if (e.isDirectory()) removeDirIfStale(e.name)
+      }
+    }
+  } catch { /* non-fatal */ }
+
   // Always remove known stale files regardless of manifest state.
   // These were installed by pre-manifest versions so they may not appear in
   // installedExtensionRootFiles even when a manifest exists.
@@ -381,8 +552,11 @@ function pruneRemovedBundledExtensions(
  *
  * - extensions/ → ~/.gsd/agent/extensions/   (overwrite when version changes)
  * - agents/     → ~/.gsd/agent/agents/        (overwrite when version changes)
- * - skills/     → ~/.gsd/agent/skills/        (overwrite when version changes)
  * - GSD-WORKFLOW.md → ~/.gsd/agent/GSD-WORKFLOW.md (fallback for env var miss)
+ *
+ * Skills are NOT synced here. They are installed by the user via the
+ * skills.sh CLI (`npx skills add <repo>`) into ~/.agents/skills/ — the
+ * industry-standard Agent Skills ecosystem directory.
  *
  * Skips the copy when the managed-resources.json version matches the current
  * GSD version, avoiding ~128ms of synchronous cpSync on every startup.
@@ -391,30 +565,36 @@ function pruneRemovedBundledExtensions(
  *
  * Inspectable: `ls ~/.gsd/agent/extensions/`
  */
-export function initResources(agentDir: string): void {
+export function initResources(agentDir: string, skillsDir: string = join(homedir(), '.agents', 'skills')): void {
   mkdirSync(agentDir, { recursive: true })
 
   const currentVersion = getBundledGsdVersion()
   const manifest = readManagedResourceManifest(agentDir)
+  const extensionsDir = join(agentDir, 'extensions')
 
   // Always prune root-level extension files that were removed from the bundle.
   // This is cheap (a few existence checks + at most one rmSync) and must run
   // unconditionally so that stale files left by a previous version are cleaned
   // up even when the version/hash match causes the full sync to be skipped.
   pruneRemovedBundledExtensions(manifest, agentDir)
+  pruneStaleSiblingFiles(bundledExtensionsDir, extensionsDir)
 
   // Ensure ~/.gsd/agent/node_modules symlinks to GSD's node_modules on EVERY
   // launch, not just during resource syncs. A stale/broken symlink makes ALL
   // extensions fail to resolve @gsd/* packages, rendering GSD non-functional.
   ensureNodeModulesSymlink(agentDir)
 
+  // Migrate legacy skills on every launch (not gated by manifest) so that
+  // partial-failure retries don't wait for a version bump.
+  migrateSkillsToEcosystemDir(agentDir)
+
   // Skip the full copy when both version AND content fingerprint match.
   // Version-only checks miss same-version content changes (npm link dev workflow,
   // hotfixes within a release). The content hash catches those at ~1ms cost.
   if (manifest && manifest.gsdVersion === currentVersion) {
     // Version matches — check content fingerprint for same-version staleness.
-    const currentHash = computeResourceFingerprint()
-    const hasStaleExtensionFiles = hasStaleCompiledExtensionSiblings(join(agentDir, 'extensions'))
+    const currentHash = getCurrentResourceFingerprint()
+    const hasStaleExtensionFiles = hasStaleCompiledExtensionSiblings(extensionsDir, bundledExtensionsDir)
     if (manifest.contentHash && manifest.contentHash === currentHash && !hasStaleExtensionFiles) {
       return
     }
@@ -424,7 +604,7 @@ export function initResources(agentDir: string): void {
 
   syncResourceDir(bundledExtensionsDir, join(agentDir, 'extensions'))
   syncResourceDir(join(resourcesDir, 'agents'), join(agentDir, 'agents'))
-  syncResourceDir(join(resourcesDir, 'skills'), join(agentDir, 'skills'))
+  syncResourceDir(join(resourcesDir, 'skills'), skillsDir)
 
   // Sync GSD-WORKFLOW.md to agentDir as a fallback for when GSD_WORKFLOW_PATH
   // env var is not set (e.g. fork/dev builds, alternative entry points).
@@ -441,16 +621,145 @@ export function initResources(agentDir: string): void {
   ensureRegistryEntries(join(agentDir, 'extensions'))
 }
 
-export function hasStaleCompiledExtensionSiblings(extensionsDir: string): boolean {
+// ─── Legacy Skill Migration ──────────────────────────────────────────────────────
+
+/**
+ * One-time migration: copy user-customized skills from the old
+ * ~/.gsd/agent/skills/ directory into ~/.agents/skills/.
+ *
+ * The migration is conservative:
+ *  - Only skill directories containing a SKILL.md are considered.
+ *  - Copies, does not move — the old directory stays intact so downgrading
+ *    to a pre-migration GSD version still works.
+ *  - Collision-safe — if a skill name already exists in the target, the
+ *    existing ecosystem skill wins (user may have already installed a newer
+ *    version via skills.sh).
+ *  - Writes a `.migrated-to-agents` marker inside the legacy directory so
+ *    the migration runs at most once.
+ */
+function migrateSkillsToEcosystemDir(agentDir: string): void {
+  const legacyDir = join(agentDir, 'skills')
+  const markerPath = join(legacyDir, '.migrated-to-agents')
+
+  // Already migrated or no legacy dir — nothing to do
+  if (!existsSync(legacyDir)) return
+
+  // Atomic marker check — 'wx' fails if file already exists, preventing races
+  // when two GSD processes start simultaneously.
+  let markerFd: number
+  try {
+    markerFd = openSync(markerPath, 'wx')
+  } catch {
+    return // marker already exists (another process won the race, or already migrated)
+  }
+
+  try {
+    const ecosystemDir = join(homedir(), '.agents', 'skills')
+    mkdirSync(ecosystemDir, { recursive: true })
+
+    const entries = readdirSync(legacyDir, { withFileTypes: true })
+    let migrated = 0
+    let candidates = 0
+    for (const entry of entries) {
+      // Handle both real directories and symlinks pointing to directories
+      const isDir = entry.isDirectory()
+      const isSymlink = entry.isSymbolicLink()
+      if (!isDir && !isSymlink) continue
+
+      const sourcePath = join(legacyDir, entry.name)
+
+      // For symlinks, verify the target is a directory
+      if (isSymlink) {
+        try {
+          const stat = statSync(sourcePath)
+          if (!stat.isDirectory()) continue
+        } catch {
+          continue // broken symlink — skip
+        }
+      }
+
+      const skillMd = join(sourcePath, 'SKILL.md')
+      if (!existsSync(skillMd)) continue
+
+      const target = join(ecosystemDir, entry.name)
+      if (existsSync(target)) continue // ecosystem version wins
+
+      candidates++
+      try {
+        if (isSymlink) {
+          // Recreate the symlink in the ecosystem directory using an absolute
+          // target. Relative symlinks would resolve from the new parent dir
+          // (~/.agents/skills/) instead of the original (~/.gsd/agent/skills/),
+          // pointing to the wrong location.
+          const rawTarget = readlinkSync(sourcePath)
+          const absTarget = resolve(dirname(sourcePath), rawTarget)
+          symlinkSync(absTarget, target)
+        } else {
+          cpSync(sourcePath, target, { recursive: true })
+        }
+        migrated++
+      } catch {
+        // non-fatal — skip this skill
+      }
+    }
+
+    // If any skills failed to copy, remove the marker so migration retries
+    // on the next launch.  This keeps the legacy dir as fallback until every
+    // skill has been successfully migrated.
+    if (migrated < candidates) {
+      try { closeSync(markerFd); markerFd = -1 } catch { /* non-fatal */ }
+      try { unlinkSync(markerPath) } catch { /* non-fatal */ }
+      return
+    }
+
+    // Write migration info to the marker
+    try { writeFileSync(markerFd, `Migrated ${migrated} skill(s) to ${ecosystemDir} on ${new Date().toISOString()}\n`) } catch { /* non-fatal */ }
+  } catch {
+    // can't create ecosystem dir or read legacy dir — close fd first (required on Windows
+    // where unlinkSync fails on open handles), then remove marker so we retry next launch
+    try { closeSync(markerFd); markerFd = -1 } catch { /* non-fatal */ }
+    try { unlinkSync(markerPath) } catch { /* non-fatal */ }
+  } finally {
+    if (markerFd !== -1) { try { closeSync(markerFd) } catch { /* non-fatal */ } }
+  }
+}
+
+export function hasStaleCompiledExtensionSiblings(extensionsDir: string, sourceDir: string = bundledExtensionsDir): boolean {
   if (!existsSync(extensionsDir)) return false
-  for (const entry of readdirSync(extensionsDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.ts')) continue
-    const jsName = entry.name.replace(/\.ts$/, '.js')
-    if (existsSync(join(extensionsDir, jsName))) {
-      return true
+  const sourceFiles = collectRelativeFiles(sourceDir)
+  const installedFiles = collectRelativeFiles(extensionsDir)
+
+  for (const relPath of installedFiles) {
+    if (!relPath.endsWith('.ts') && !relPath.endsWith('.js')) continue
+    if (sourceFiles.has(relPath)) continue
+
+    const bundledSibling = relPath.endsWith('.ts')
+      ? relPath.replace(/\.ts$/, '.js')
+      : relPath.replace(/\.js$/, '.ts')
+
+    if (sourceFiles.has(bundledSibling)) return true
+  }
+
+  return false
+}
+
+function collectRelativeFiles(rootDir: string): Set<string> {
+  const files = new Set<string>()
+  if (!existsSync(rootDir)) return files
+
+  const visit = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const entryPath = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        visit(entryPath)
+        continue
+      }
+      files.add(relative(rootDir, entryPath).replaceAll('\\', '/'))
     }
   }
-  return false
+
+  visit(rootDir)
+  return files
 }
 
 /**
@@ -470,7 +779,15 @@ function getBundledExtensionKeys(): Set<string> {
   return _bundledExtensionKeys
 }
 
-export function buildResourceLoader(agentDir: string): DefaultResourceLoader {
+interface BuildResourceLoaderOptions {
+  additionalExtensionPaths?: string[]
+}
+
+export async function buildResourceLoader(
+  agentDir: string,
+  options: BuildResourceLoaderOptions = {},
+): Promise<DefaultResourceLoaderType> {
+  const { DefaultResourceLoader, sortExtensionPaths } = await loadPiCodingAgentModule()
   const registry = loadRegistry()
   const piAgentDir = join(homedir(), '.pi', 'agent')
   const piExtensionsDir = join(piAgentDir, 'extensions')
@@ -482,10 +799,30 @@ export function buildResourceLoader(agentDir: string): DefaultResourceLoader {
       if (!manifest) return true
       return isExtensionEnabled(registry, manifest.id)
     })
+  const additionalExtensionPaths = [
+    ...piExtensionPaths,
+    ...(options.additionalExtensionPaths ?? []),
+  ]
 
   return new DefaultResourceLoader({
     agentDir,
-    additionalExtensionPaths: piExtensionPaths,
-    bundledExtensionNames: bundledKeys,
+    additionalExtensionPaths,
+    bundledExtensionKeys: bundledKeys,
+    extensionPathsTransform: (paths: string[]) => {
+      // 1. Filter community extensions through the GSD registry
+      const filteredPaths = paths.filter((entryPath) => {
+        const manifest = readManifestFromEntryPath(entryPath)
+        if (!manifest) return true // no manifest = always load
+        return isExtensionEnabled(registry, manifest.id)
+      })
+
+      // 2. Sort in topological dependency order
+      const { sortedPaths, warnings } = sortExtensionPaths(filteredPaths)
+
+      return {
+        paths: sortedPaths,
+        diagnostics: warnings.map((w) => w.message),
+      }
+    },
   } as ConstructorParameters<typeof DefaultResourceLoader>[0])
 }

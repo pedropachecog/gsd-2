@@ -1,3 +1,4 @@
+// GSD2 - Shared AI provider type definitions
 import type { AssistantMessageEventStream } from "./utils/event-stream.js";
 
 export type { AssistantMessageEventStream } from "./utils/event-stream.js";
@@ -13,7 +14,8 @@ export type KnownApi =
 	| "bedrock-converse-stream"
 	| "google-generative-ai"
 	| "google-gemini-cli"
-	| "google-vertex";
+	| "google-vertex"
+	| "ollama-chat";
 
 export type Api = KnownApi | (string & {});
 
@@ -43,6 +45,8 @@ export type KnownProvider =
 	| "opencode-go"
 	| "kimi-coding"
 	| "alibaba-coding-plan"
+	| "alibaba-dashscope"
+	| "ollama"
 	| "ollama-cloud";
 export type Provider = KnownProvider | string;
 
@@ -113,6 +117,8 @@ export type ProviderStreamOptions = StreamOptions & Record<string, unknown>;
 
 // Unified options with reasoning passed to streamSimple() and completeSimple()
 export interface SimpleStreamOptions extends StreamOptions {
+	/** Workspace root for providers that spawn local processes. */
+	cwd?: string;
 	reasoning?: ThinkingLevel;
 	/** Custom token budgets for thinking levels (token-based providers only) */
 	thinkingBudgets?: ThinkingBudgets;
@@ -192,12 +198,25 @@ export interface Usage {
 	};
 }
 
-export type StopReason = "stop" | "length" | "toolUse" | "error" | "aborted";
+export type StopReason = "stop" | "length" | "toolUse" | "pauseTurn" | "error" | "aborted";
 
 export interface UserMessage {
 	role: "user";
 	content: string | (TextContent | ImageContent)[];
 	timestamp: number; // Unix timestamp in milliseconds
+	/**
+	 * Hint to provider adapters that this message marks a stable point in the
+	 * conversation suitable as a prompt-cache anchor. Providers that support
+	 * prompt caching (e.g. Anthropic) may apply a `cache_control` breakpoint
+	 * here so the prefix up to and including this message can earn cache
+	 * reads on subsequent turns.
+	 *
+	 * Optional and additive — providers that do not support caching, or
+	 * messages without the hint, behave exactly as before. Set by upstream
+	 * code that knows the message represents a stable boundary (e.g. a
+	 * compaction summary). (#5027)
+	 */
+	cacheBreakpoint?: boolean;
 }
 
 export interface AssistantMessage {
@@ -211,7 +230,21 @@ export interface AssistantMessage {
 	errorMessage?: string;
 	/** Server-requested retry delay in milliseconds (from Retry-After or rate limit headers). */
 	retryAfterMs?: number;
+	/** Provider inference performance metrics (e.g. tokens/sec from local models). */
+	inferenceMetrics?: InferenceMetrics;
 	timestamp: number; // Unix timestamp in milliseconds
+}
+
+/** Inference performance metrics reported by providers that support it (e.g. Ollama). */
+export interface InferenceMetrics {
+	/** Tokens generated per second during eval phase. */
+	tokensPerSecond: number;
+	/** Wall-clock duration of the full request in milliseconds. */
+	totalDurationMs: number;
+	/** Duration of the eval (generation) phase in milliseconds. */
+	evalDurationMs: number;
+	/** Duration of the prompt eval phase in milliseconds. */
+	promptEvalDurationMs: number;
 }
 
 export interface ToolResultMessage<TDetails = any> {
@@ -250,10 +283,10 @@ export type AssistantMessageEvent =
 	| { type: "thinking_end"; contentIndex: number; content: string; partial: AssistantMessage }
 	| { type: "toolcall_start"; contentIndex: number; partial: AssistantMessage }
 	| { type: "toolcall_delta"; contentIndex: number; delta: string; partial: AssistantMessage }
-	| { type: "toolcall_end"; contentIndex: number; toolCall: ToolCall; partial: AssistantMessage }
+	| { type: "toolcall_end"; contentIndex: number; toolCall: ToolCall; partial: AssistantMessage; malformedArguments?: boolean }
 	| { type: "server_tool_use"; contentIndex: number; partial: AssistantMessage }
 	| { type: "web_search_result"; contentIndex: number; partial: AssistantMessage }
-	| { type: "done"; reason: Extract<StopReason, "stop" | "length" | "toolUse">; message: AssistantMessage }
+	| { type: "done"; reason: Extract<StopReason, "stop" | "length" | "toolUse" | "pauseTurn">; message: AssistantMessage }
 	| { type: "error"; reason: Extract<StopReason, "aborted" | "error">; error: AssistantMessage };
 
 /**
@@ -279,6 +312,8 @@ export interface OpenAICompletionsCompat {
 	requiresAssistantAfterToolResult?: boolean;
 	/** Whether thinking blocks must be converted to text blocks with <thinking> delimiters. Default: auto-detected from URL. */
 	requiresThinkingAsText?: boolean;
+	/** Whether to strip replayed `reasoning_content`-style assistant fields from outbound messages. Default: false. */
+	stripReasoningContent?: boolean;
 	/** Format for reasoning/thinking parameter. "openai" uses reasoning_effort, "zai" uses thinking: { type: "enabled" }, "qwen" uses enable_thinking: boolean. Default: "openai". */
 	thinkingFormat?: "openai" | "zai" | "qwen";
 	/** OpenRouter-specific routing preferences. Only used when baseUrl points to OpenRouter. */
@@ -318,6 +353,32 @@ export interface VercelGatewayRouting {
 	order?: string[];
 }
 
+/**
+ * Provider-agnostic capability declarations for a model.
+ *
+ * These fields allow models to self-declare supported features so that call
+ * sites can read from metadata rather than pattern-matching on model IDs or
+ * provider names. Add fields here as new cross-provider capabilities emerge.
+ */
+export interface ModelCapabilities {
+	/** Whether the model supports xhigh thinking level. */
+	supportsXhigh?: boolean;
+	/**
+	 * Whether tool call IDs must be included and normalised in tool results for
+	 * this model. Relevant for models deployed cross-provider (e.g. Claude or
+	 * GPT variants via Google APIs) where the host API imposes stricter ID rules.
+	 */
+	requiresToolCallId?: boolean;
+	/** Whether OpenAI-style service tiers (priority/flex) apply to this model. */
+	supportsServiceTier?: boolean;
+	/**
+	 * Approximate characters per token for this model.
+	 * Used as a fallback when an accurate tokenizer is unavailable.
+	 * If omitted, the provider-level default is used.
+	 */
+	charsPerToken?: number;
+}
+
 // Model interface for the unified model system
 export interface Model<TApi extends Api> {
 	id: string;
@@ -342,4 +403,11 @@ export interface Model<TApi extends Api> {
 		: TApi extends "openai-responses"
 			? OpenAIResponsesCompat
 			: never;
+	/**
+	 * Provider-agnostic capability declarations for this model.
+	 * Read these fields instead of pattern-matching on model IDs or provider names.
+	 */
+	capabilities?: ModelCapabilities;
+	/** Opaque provider-specific options. Cast to the appropriate type in the provider's stream handler. */
+	providerOptions?: Record<string, unknown>;
 }

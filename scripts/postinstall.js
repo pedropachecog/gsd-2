@@ -1,23 +1,11 @@
 #!/usr/bin/env node
 
-import { exec as execCb } from 'child_process'
-import { dirname, resolve } from 'path'
-import { fileURLToPath } from 'url'
+/**
+ * GSD Postinstall
+ *
+ * Thin wrapper that delegates to install.js in postinstall mode
+ * (workspace linking + deps only, no global/local npm install).
+ */
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const cwd = resolve(__dirname, '..')
-const shouldSkip =
-  process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD === '1' ||
-  process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD === 'true'
-
-function run(cmd) {
-  return new Promise((resolve) => {
-    execCb(cmd, { cwd }, (error, stdout, stderr) => {
-      resolve({ ok: !error, stdout, stderr })
-    })
-  })
-}
-
-if (!shouldSkip) {
-  await run('npx playwright install chromium')
-}
+process.env.npm_lifecycle_event = process.env.npm_lifecycle_event || 'postinstall'
+import('./install.js')

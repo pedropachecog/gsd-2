@@ -1,3 +1,4 @@
+// GSD-2 + packages/pi-coding-agent/src/modes/interactive/components/extension-input.ts - Extension text input dialog.
 /**
  * Simple text input component for extensions.
  */
@@ -11,6 +12,7 @@ import { keyHint } from "./keybinding-hints.js";
 export interface ExtensionInputOptions {
 	tui?: TUI;
 	timeout?: number;
+	secure?: boolean;
 }
 
 export class ExtensionInputComponent extends Container implements Focusable {
@@ -61,6 +63,7 @@ export class ExtensionInputComponent extends Container implements Focusable {
 		}
 
 		this.input = new Input();
+		this.input.secure = opts?.secure === true;
 		if (placeholder) {
 			this.input.placeholder = placeholder;
 		}
@@ -73,7 +76,8 @@ export class ExtensionInputComponent extends Container implements Focusable {
 
 	handleInput(keyData: string): void {
 		const kb = getEditorKeybindings();
-		if (kb.matches(keyData, "selectConfirm") || keyData === "\n") {
+		if (kb.matches(keyData, "selectConfirm")) {
+			if (this.input.getValue().trim() === "") return;
 			this.onSubmitCallback(this.input.getValue());
 		} else if (kb.matches(keyData, "selectCancel")) {
 			this.onCancelCallback();

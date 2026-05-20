@@ -135,6 +135,20 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	transformContext?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<AgentMessage[]>;
 
 	/**
+	 * Optional final tool filter applied immediately before each provider call.
+	 *
+	 * Use this for runtime policy that depends on the fully active tool set.
+	 * The returned list is what token audit and the provider request both see.
+	 * Receives the post-transform AgentMessage context so policy can scope
+	 * request-local custom messages without inspecting provider payload text.
+	 */
+	filterTools?: (
+		tools: AgentTool<any>[],
+		signal?: AbortSignal,
+		messages?: AgentMessage[],
+	) => AgentTool<any>[] | Promise<AgentTool<any>[]>;
+
+	/**
 	 * Resolves an API key dynamically for each LLM call.
 	 *
 	 * Useful for short-lived OAuth tokens (e.g., GitHub Copilot) that may expire
@@ -193,6 +207,50 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	 * The hook receives the agent abort signal and is responsible for honoring it.
 	 */
 	afterToolCall?: (context: AfterToolCallContext, signal?: AbortSignal) => Promise<AfterToolCallResult | undefined>;
+
+	/**
+	 * When true, tool calls in assistant messages are rendered in the TUI
+	 * but NOT executed locally. Used for providers that handle tool execution
+	 * internally (e.g., Claude Code CLI via Agent SDK).
+	 *
+	 * The agent loop emits tool_execution_start/end events for TUI rendering
+	 * but skips tool.execute() and does not add tool results to context.
+	 */
+	externalToolExecution?: boolean;
+
+	/**
+	 * Called when the agent is about to retry after a recoverable provider error.
+	 *
+	 * Fires after each transient failure (rate limit, connection reset, etc.)
+	 * before the retry backoff sleep. Useful for surfacing retry telemetry to
+	 * the host app without instrumenting the provider layer directly.
+	 */
+	onRetry?: (context: RetryContext, signal?: AbortSignal) => Promise<void> | void;
+
+	/**
+	 * Called when the LLM stream fails mid-response.
+	 *
+	 * Fires once per failed stream — `onRetry` may still fire separately if the
+	 * loop elects to retry. Use this for logging or flushing partial state.
+	 */
+	onStreamError?: (context: StreamErrorContext, signal?: AbortSignal) => Promise<void> | void;
+}
+
+/** Context passed to `onRetry`. */
+export interface RetryContext {
+	attempt: number;
+	maxRetries: number;
+	delayMs: number;
+	error: Error;
+}
+
+/** Context passed to `onStreamError`. */
+export interface StreamErrorContext {
+	error: Error;
+	/** The text already emitted by the stream before it failed (may be empty). */
+	partialText: string;
+	/** Whether the loop will attempt to retry after this failure. */
+	willRetry: boolean;
 }
 
 /**
@@ -276,23 +334,25 @@ export interface AgentContext {
 	tools?: AgentTool<any>[];
 }
 
+export type AgentAbortOrigin = "session-transition" | "user" | "timeout" | "unknown";
+
 /**
  * Events emitted by the Agent for UI updates.
  * These events provide fine-grained lifecycle information for messages, turns, and tool executions.
  */
 export type AgentEvent =
 	// Agent lifecycle
-	| { type: "agent_start" }
-	| { type: "agent_end"; messages: AgentMessage[] }
+	| { type: "agent_start"; sessionId?: string; turnId?: string }
+	| { type: "agent_end"; messages: AgentMessage[]; sessionId?: string; turnId?: string; abortOrigin?: AgentAbortOrigin }
 	// Turn lifecycle - a turn is one assistant response + any tool calls/results
-	| { type: "turn_start" }
-	| { type: "turn_end"; message: AgentMessage; toolResults: ToolResultMessage[] }
+	| { type: "turn_start"; sessionId?: string; turnId?: string }
+	| { type: "turn_end"; message: AgentMessage; toolResults: ToolResultMessage[]; sessionId?: string; turnId?: string }
 	// Message lifecycle - emitted for user, assistant, and toolResult messages
-	| { type: "message_start"; message: AgentMessage }
+	| { type: "message_start"; message: AgentMessage; sessionId?: string; turnId?: string }
 	// Only emitted for assistant messages during streaming
-	| { type: "message_update"; message: AgentMessage; assistantMessageEvent: AssistantMessageEvent }
-	| { type: "message_end"; message: AgentMessage }
+	| { type: "message_update"; message: AgentMessage; assistantMessageEvent: AssistantMessageEvent; sessionId?: string; turnId?: string }
+	| { type: "message_end"; message: AgentMessage; sessionId?: string; turnId?: string }
 	// Tool execution lifecycle
-	| { type: "tool_execution_start"; toolCallId: string; toolName: string; args: any }
-	| { type: "tool_execution_update"; toolCallId: string; toolName: string; args: any; partialResult: any }
-	| { type: "tool_execution_end"; toolCallId: string; toolName: string; result: any; isError: boolean };
+	| { type: "tool_execution_start"; toolCallId: string; toolName: string; args: any; sessionId?: string; turnId?: string }
+	| { type: "tool_execution_update"; toolCallId: string; toolName: string; args: any; partialResult: any; sessionId?: string; turnId?: string }
+	| { type: "tool_execution_end"; toolCallId: string; toolName: string; result: any; isError: boolean; sessionId?: string; turnId?: string };

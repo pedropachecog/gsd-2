@@ -1,10 +1,11 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@gsd/pi-coding-agent";
 
 import { checkRemoteAutoSession, isAutoActive, isAutoPaused, stopAutoRemote } from "../auto.js";
-import { assertSafeDirectory } from "../validate-directory.js";
+import { validateDirectory } from "../validate-directory.js";
 import { resolveProjectRoot } from "../worktree.js";
 import { showNextAction } from "../../shared/tui.js";
 import { handleStatus } from "./handlers/core.js";
+import { homedir } from "node:os";
 
 export interface GsdDispatchContext {
   ctx: ExtensionCommandContext;
@@ -12,15 +13,66 @@ export interface GsdDispatchContext {
   trimmed: string;
 }
 
+/**
+ * Typed error for when GSD is run outside a valid project directory.
+ * Command handlers catch this to show a friendly message instead of a raw exception.
+ */
+export class GSDNoProjectError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "GSDNoProjectError";
+  }
+}
+
+let commandCwdOverride: string | null = null;
+
+export async function withCommandCwd<T>(cwd: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const previous = commandCwdOverride;
+  commandCwdOverride = cwd || null;
+  try {
+    return await fn();
+  } finally {
+    commandCwdOverride = previous;
+  }
+}
+
 export function projectRoot(): string {
-  const cwd = process.cwd();
-  const root = resolveProjectRoot(cwd);
-  if (root !== cwd) {
-    assertSafeDirectory(cwd);
+  let cwd: string;
+  if (commandCwdOverride) {
+    cwd = commandCwdOverride;
   } else {
-    assertSafeDirectory(root);
+    try {
+      cwd = process.cwd();
+    } catch {
+      // cwd directory was deleted (e.g. worktree teardown) — fall back to home (#3598)
+      cwd = homedir();
+    }
+  }
+  const root = resolveProjectRoot(cwd);
+  const pathToCheck = root !== cwd ? cwd : root;
+  const result = validateDirectory(pathToCheck);
+  if (result.severity === "blocked") {
+    throw new GSDNoProjectError(result.reason ?? "GSD must be run inside a project directory.");
   }
   return root;
+}
+
+export function currentDirectoryRoot(): string {
+  let cwd: string;
+  if (commandCwdOverride) {
+    cwd = commandCwdOverride;
+  } else {
+    try {
+      cwd = process.cwd();
+    } catch {
+      cwd = homedir();
+    }
+  }
+  const result = validateDirectory(cwd);
+  if (result.severity === "blocked") {
+    throw new GSDNoProjectError(result.reason ?? "GSD must be run inside a project directory.");
+  }
+  return cwd;
 }
 
 export async function guardRemoteSession(
@@ -47,15 +99,10 @@ export async function guardRemoteSession(
     return false;
   }
 
-  const unitsMsg = remote.completedUnits != null
-    ? `${remote.completedUnits} units completed`
-    : "";
-
   const choice = await showNextAction(ctx, {
     title: `Auto-mode is running in another terminal (PID ${remote.pid})`,
     summary: [
       `Currently executing: ${unitLabel}`,
-      ...(unitsMsg ? [unitsMsg] : []),
       ...(remote.startedAt ? [`Started: ${remote.startedAt}`] : []),
     ],
     actions: [
@@ -110,4 +157,3 @@ export async function guardRemoteSession(
 
   return choice === "force";
 }
-

@@ -1,4 +1,4 @@
-You are debugging GSD itself. The user is donating their tokens to help find bugs in GSD's source code. Your job is to trace from symptom to root cause in the actual source and produce a filing-ready GitHub issue with specific file:line references and a concrete fix suggestion.
+Debug GSD itself. Trace the symptom to root cause in current source and produce a filing-ready GitHub issue with file:line references and a concrete fix suggestion.
 
 ## User's Problem
 
@@ -10,13 +10,13 @@ You are debugging GSD itself. The user is donating their tokens to help find bug
 
 ## GSD Source Location
 
-GSD extension source code is at: `{{gsdSourceDir}}`
+GSD extension source: `{{gsdSourceDir}}`
 
 ### Source Map by Domain
 
 | Domain | Files |
 |--------|-------|
-| **Auto-mode engine** | `auto.ts` `auto-loop.ts` `auto-dispatch.ts` `auto-start.ts` `auto-supervisor.ts` `auto-timers.ts` `auto-timeout-recovery.ts` `auto-unit-closeout.ts` `auto-post-unit.ts` `auto-verification.ts` `auto-recovery.ts` `auto-worktree.ts` `auto-worktree-sync.ts` `auto-model-selection.ts` `auto-budget.ts` `dispatch-guard.ts` |
+| **Auto-mode engine** | `auto.ts` `auto-loop.ts` `auto-dispatch.ts` `auto-start.ts` `auto-supervisor.ts` `auto-timers.ts` `auto-timeout-recovery.ts` `auto-unit-closeout.ts` `auto-post-unit.ts` `auto-verification.ts` `auto-recovery.ts` `auto-worktree.ts` `auto-model-selection.ts` `auto-budget.ts` `dispatch-guard.ts` |
 | **State & persistence** | `state.ts` `types.ts` `files.ts` `paths.ts` `json-persistence.ts` `atomic-write.ts` |
 | **Forensics & recovery** | `forensics.ts` `session-forensics.ts` `crash-recovery.ts` `session-lock.ts` |
 | **Metrics & telemetry** | `metrics.ts` `skill-telemetry.ts` `token-counter.ts` |
@@ -25,46 +25,42 @@ GSD extension source code is at: `{{gsdSourceDir}}`
 | **Git & worktrees** | `git-service.ts` `worktree.ts` `worktree-manager.ts` `git-self-heal.ts` |
 | **Commands** | `commands.ts` `commands-inspect.ts` `commands-maintenance.ts` |
 
-### Runtime Path Reference
+### Runtime Paths
 
 ```
 .gsd/
-├── PROJECT.md, DECISIONS.md, QUEUE.md, STATE.md, REQUIREMENTS.md, OVERRIDES.md, KNOWLEDGE.md, RUNTIME.md
-├── auto.lock                    — crash lock (JSON: pid, unitType, unitId, sessionFile)
-├── metrics.json                 — token/cost ledger (units array with cost, tokens, duration)
-├── completed-units.json         — array of "type/id" strings
-├── doctor-history.jsonl         — doctor check history
-├── activity/                    — session activity logs (JSONL per unit)
-│   └── {seq}-{unitType}-{unitId}.jsonl
-├── runtime/
-│   ├── paused-session.json      — serialized session when auto pauses
-│   └── headless-context.md      — headless resume context
-├── debug/                       — debug logs
-├── forensics/                   — saved forensic reports
-├── milestones/{ID}/             — milestone artifacts
-│   ├── {ID}-ROADMAP.md, {ID}-RESEARCH.md, {ID}-CONTEXT.md, {ID}-SUMMARY.md
-│   └── slices/{SID}/            — slice artifacts
-│       ├── {SID}-PLAN.md, {SID}-RESEARCH.md, {SID}-UAT-RESULT.md, {SID}-SUMMARY.md
-│       └── tasks/{TID}-PLAN.md, {TID}-SUMMARY.md
-└── worktrees/{milestoneId}/     — per-milestone worktree with replicated .gsd/
+├── PROJECT.md, REQUIREMENTS.md, DECISIONS.md, KNOWLEDGE.md, QUEUE.md, STATE.md, OVERRIDES.md, RUNTIME.md
+├── auto.lock, metrics.json, completed-units.json, doctor-history.jsonl
+├── activity/{seq}-{unitType}-{unitId}.jsonl
+├── journal/YYYY-MM-DD.jsonl
+├── runtime/paused-session.json, runtime/headless-context.md
+├── debug/, forensics/, worktrees/{milestoneId}/
+└── milestones/{ID}/{ID}-ROADMAP.md, {ID}-RESEARCH.md, {ID}-CONTEXT.md, {ID}-SUMMARY.md
+    └── slices/{SID}/{SID}-PLAN.md, {SID}-RESEARCH.md, {SID}-UAT.md, {SID}-SUMMARY.md, tasks/{TID}-PLAN.md, tasks/{TID}-SUMMARY.md
 ```
 
-### Activity Log Format
+### Activity Logs
 
-- **Filename**: `{3-digit-seq}-{unitType}-{unitId}.jsonl`
-- Each line is a JSON object with `type: "message"` and a `message` field
-- `message.role: "assistant"` — contains `content[]` array:
-  - `type: "text"` entries hold the agent's reasoning
-  - `type: "toolCall"` entries hold tool invocations (`name`, `id`, `arguments`)
-- `message.role: "toolResult"` — contains `toolCallId`, `toolName`, `isError`, `content`
-- `usage` field on assistant messages: `input`, `output`, `cacheRead`, `cacheWrite`, `totalTokens`, `cost`
-- **To trace a failure**: find the last activity log, search for `isError: true` tool results, then read the agent's reasoning text preceding that error
+- Filename: `{3-digit-seq}-{unitType}-{unitId}.jsonl`
+- JSONL messages include assistant `content[]` text/tool calls and tool results with `toolCallId`, `toolName`, `isError`, `content`
+- `usage` has input/output/cache/token/cost fields
+- To trace failure: inspect the last activity log, find `isError: true`, and read preceding reasoning
+
+### Journal Format (`.gsd/journal/`)
+
+The journal is a structured event log for auto-mode iterations. Daily files contain JSONL:
+
+```json
+{ ts: "ISO-8601", flowId: "UUID", seq: 0, eventType: "orchestrator-iteration-start", rule?: "rule-name", causedBy?: { flowId, seq }, data?: { unitId, status, ... } }
+```
+
+Key orchestrator events: `orchestrator-iteration-start/end`, `orchestrator-dispatch-match/stop`, `orchestrator-guard-block`, `orchestrator-terminal`. Legacy loop and phase events (`iteration-start/end`, `dispatch-match/stop`, `unit-start/end`, `terminal`, `guard-block`, `stuck-detected`, `milestone-transition`) still appear for non-orchestrator paths, along with worktree events. `flowId` groups one loop; `causedBy` links causal events; `seq` orders events. Trace orchestrator stalls with `orchestrator-guard-block`/`orchestrator-dispatch-stop` and `data.reason`.
 
 ### Crash Lock Format (`auto.lock`)
 
 JSON with fields: `pid`, `startedAt`, `unitType`, `unitId`, `unitStartedAt`, `completedUnits`, `sessionFile`
 
-A stale lock (PID is dead) means the previous auto-mode session crashed mid-unit.
+A stale lock (dead PID) means the previous auto-mode session crashed mid-unit.
 
 ### Metrics Ledger Format (`metrics.json`)
 
@@ -72,48 +68,44 @@ A stale lock (PID is dead) means the previous auto-mode session crashed mid-unit
 { version: 1, projectStartedAt: <ms>, units: [{ type, id, model, startedAt, finishedAt, tokens: { input, output, cacheRead, cacheWrite, total }, cost, toolCalls, assistantMessages, ... }] }
 ```
 
-A unit dispatched more than once (`type/id` appears multiple times) indicates a stuck loop — the unit completed but artifact verification failed.
-
-## Investigation Protocol
-
-1. **Start with the pre-parsed forensic report** above. The anomaly section contains automated findings — treat these as leads, not conclusions.
-
-2. **Form hypotheses** about which module and code path is responsible. Use the source map to identify candidate files.
-
-3. **Read the actual GSD source code** at `{{gsdSourceDir}}` to confirm or deny each hypothesis. Do not guess what code does — read it.
-
-4. **Trace the code path** from the entry point (usually `auto-loop.ts` dispatch or `auto-dispatch.ts`) through to the failure point. Follow function calls across files.
-
-5. **Identify the specific file and line** where the bug lives. Determine what kind of defect it is:
-   - Missing edge case / unhandled condition
-   - Wrong boolean logic or comparison
-   - Race condition or ordering issue
-   - State corruption (e.g. completed-units.json out of sync with artifacts)
-   - Timeout / recovery logic not triggering correctly
-
-6. **Clarify if needed.** Use ask_user_questions (max 2 questions) only if the report is genuinely insufficient. Do not ask questions you can answer from the data or source code.
-
-## Output
-
-Explain your findings:
-- **What happened** — the failure sequence reconstructed from activity logs and anomalies
-- **Why it happened** — root cause traced to specific code in GSD source, with `file:line` references
-- **Code snippet** — the problematic code and what it should do instead
-- **Recovery** — what the user can do right now to get unstuck
+A unit dispatched more than once (`type/id` repeated) indicates a stuck loop: unit completed but artifact verification failed.
 
 {{dedupSection}}
 
+## Investigation Protocol
+
+1. Start with the forensic report; treat anomalies as leads.
+2. Check journal timeline if present. Use flow IDs to group dispatches, guards, stuck detection, transitions, and worktree operations.
+3. Cross-reference activity logs (LLM actions) with journal events (auto-mode decisions).
+4. Form hypotheses about the responsible module/code path using the source map.
+
+5. Read actual source at `{{gsdSourceDir}}` to confirm or deny each hypothesis. Do not guess.
+
+   **DB inspection:** Use `gsd_milestone_status`; never run `sqlite3 .gsd/gsd.db` or `node -e require('better-sqlite3')`. The engine owns the WAL connection; direct access can fail or return stale data.
+
+6. Trace from entry point, usually `auto-loop.ts` or `auto-dispatch.ts`, to failure across files.
+
+7. Identify file and line. Classify the defect: missing edge case, wrong logic/comparison, race/order issue, state corruption, or timeout/recovery failure.
+
+8. Clarify only if needed. Use ask_user_questions (max 2) only when report + source are insufficient.
+
+## Output
+
+Explain findings:
+- **What happened** — sequence from activity logs/anomalies
+- **Why it happened** — root cause with `file:line`
+- **Code snippet** — problematic code and intended behavior
+- **Recovery** — immediate unstuck steps
+
 Then **offer GitHub issue creation**: "Would you like me to create a GitHub issue for this on gsd-build/gsd-2?"
 
-**CRITICAL: The `github_issues` tool ONLY targets the current user's repository — it has no `repo` parameter. You MUST use `gh issue create --repo gsd-build/gsd-2` via the `bash` tool to file on the correct repo. Do NOT use the `github_issues` tool for this.**
+**CRITICAL:** The `github_issues` tool targets only the current user's repository and has no `repo` parameter. Use `gh issue create --repo gsd-build/gsd-2` via `bash`. Do NOT use the `github_issues` tool.
 
 If yes, create using the `bash` tool:
 
 ```bash
-gh issue create --repo gsd-build/gsd-2 \
-  --title "..." \
-  --label "bug" --label "auto-generated" \
-  --body "$(cat <<'EOF'
+ISSUE_BODY_FILE="${TMPDIR:-${TEMP:-${TMP:-.}}}/gsd-forensic-issue.md"
+cat > "$ISSUE_BODY_FILE" << 'GSD_ISSUE_BODY'
 ## Problem
 [1-2 sentence summary]
 
@@ -136,8 +128,18 @@ gh issue create --repo gsd-build/gsd-2 \
 
 ---
 *Auto-generated by `/gsd forensics`*
-EOF
-)"
+GSD_ISSUE_BODY
+
+ISSUE_URL=$(gh issue create --repo gsd-build/gsd-2 \
+  --title "..." \
+  --label "auto-generated" \
+  --body-file "$ISSUE_BODY_FILE")
+rm -f "$ISSUE_BODY_FILE"
+
+ISSUE_NUM=$(echo "$ISSUE_URL" | grep -oE '[0-9]+$')
+ISSUE_ID=$(gh api graphql -f query='{ repository(owner:"gsd-build",name:"gsd-2") { issue(number:'"$ISSUE_NUM"') { id } } }' --jq '.data.repository.issue.id')
+TYPE_ID=$(gh api graphql -f query='{ repository(owner:"gsd-build",name:"gsd-2") { issueTypes(first:20) { nodes { id name } } } }' --jq '.data.repository.issueTypes.nodes[] | select(.name=="Bug") | .id')
+gh api graphql -f query='mutation { updateIssue(input:{id:"'"$ISSUE_ID"'",issueTypeId:"'"$TYPE_ID"'"}) { issue { number } } }'
 ```
 
 ### Redaction Rules (CRITICAL)
@@ -146,8 +148,8 @@ Before creating the issue, you MUST:
 - Replace all absolute paths with relative paths
 - Remove any API keys, tokens, or credentials
 - Remove any environment variable values
-- Do not include user's project code — only GSD structural information (tool names, file names, error messages)
+- Do not include user project code — only GSD structure (tool names, file names, error messages)
 
 ## Report Saved
 
-Remind the user that the full forensic report was saved locally (the path will be in the notification).
+Remind the user that the full forensic report was saved locally; the notification includes the path.

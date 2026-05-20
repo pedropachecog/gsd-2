@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 // The bootstrap and preferences generation are tested via detection + filesystem checks.
 
 import { detectProjectState } from "../detection.ts";
+import { detectMainBranch } from "../init-wizard.ts";
 
 function makeTempDir(prefix: string): string {
   const dir = join(
@@ -36,19 +37,17 @@ function cleanup(dir: string): void {
 
 // ─── Detection Integration Tests ────────────────────────────────────────────────
 
-test("init-wizard: clean folder detected as state=none", () => {
+test("init-wizard: clean folder detected as state=none", (t) => {
   const dir = makeTempDir("clean");
-  try {
-    const detection = detectProjectState(dir);
-    assert.equal(detection.state, "none");
-    assert.equal(detection.v1, undefined);
-    assert.equal(detection.v2, undefined);
-  } finally {
-    cleanup(dir);
-  }
+  t.after(() => { cleanup(dir); });
+
+  const detection = detectProjectState(dir);
+  assert.equal(detection.state, "none");
+  assert.equal(detection.v1, undefined);
+  assert.equal(detection.v2, undefined);
 });
 
-test("init-wizard: v1 .planning/ triggers v1-planning state", () => {
+test("init-wizard: v1 .planning/ triggers v1-planning state", (t) => {
   const dir = makeTempDir("v1");
   try {
     mkdirSync(join(dir, ".planning", "phases", "01"), { recursive: true });
@@ -65,7 +64,7 @@ test("init-wizard: v1 .planning/ triggers v1-planning state", () => {
   }
 });
 
-test("init-wizard: existing .gsd/ with milestones skips init", () => {
+test("init-wizard: existing .gsd/ with milestones skips init", (t) => {
   const dir = makeTempDir("existing");
   try {
     mkdirSync(join(dir, ".gsd", "milestones", "M001"), { recursive: true });
@@ -80,7 +79,7 @@ test("init-wizard: existing .gsd/ with milestones skips init", () => {
   }
 });
 
-test("init-wizard: empty .gsd/ (no milestones) returns v2-gsd-empty", () => {
+test("init-wizard: empty .gsd/ (no milestones) returns v2-gsd-empty", (t) => {
   const dir = makeTempDir("empty-gsd");
   try {
     mkdirSync(join(dir, ".gsd", "milestones"), { recursive: true });
@@ -94,7 +93,7 @@ test("init-wizard: empty .gsd/ (no milestones) returns v2-gsd-empty", () => {
   }
 });
 
-test("init-wizard: project signals populate from Node.js project", () => {
+test("init-wizard: project signals populate from Node.js project", (t) => {
   const dir = makeTempDir("node-project");
   try {
     writeFileSync(
@@ -121,11 +120,11 @@ test("init-wizard: project signals populate from Node.js project", () => {
   }
 });
 
-test("init-wizard: v2 .gsd/ preferences detected", () => {
+test("init-wizard: v2 .gsd/ preferences detected", (t) => {
   const dir = makeTempDir("prefs-detect");
   try {
     mkdirSync(join(dir, ".gsd", "milestones"), { recursive: true });
-    writeFileSync(join(dir, ".gsd", "preferences.md"), "---\nversion: 1\nmode: solo\n---\n", "utf-8");
+    writeFileSync(join(dir, ".gsd", "PREFERENCES.md"), "---\nversion: 1\nmode: solo\n---\n", "utf-8");
 
     const detection = detectProjectState(dir);
     assert.ok(detection.v2);
@@ -135,7 +134,7 @@ test("init-wizard: v2 .gsd/ preferences detected", () => {
   }
 });
 
-test("init-wizard: v2 uppercase PREFERENCES.md also detected", () => {
+test("init-wizard: v2 uppercase PREFERENCES.md also detected", (t) => {
   const dir = makeTempDir("prefs-upper");
   try {
     mkdirSync(join(dir, ".gsd", "milestones"), { recursive: true });
@@ -149,7 +148,7 @@ test("init-wizard: v2 uppercase PREFERENCES.md also detected", () => {
   }
 });
 
-test("init-wizard: CONTEXT.md detected in v2", () => {
+test("init-wizard: CONTEXT.md detected in v2", (t) => {
   const dir = makeTempDir("context");
   try {
     mkdirSync(join(dir, ".gsd", "milestones"), { recursive: true });
@@ -163,7 +162,7 @@ test("init-wizard: CONTEXT.md detected in v2", () => {
   }
 });
 
-test("init-wizard: multiple project files detected together", () => {
+test("init-wizard: multiple project files detected together", (t) => {
   const dir = makeTempDir("multi-files");
   try {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "test" }), "utf-8");
@@ -180,7 +179,50 @@ test("init-wizard: multiple project files detected together", () => {
   }
 });
 
-test("init-wizard: v1 with both .planning/ and .gsd/ prioritizes v2", () => {
+// ─── Git init + initial commit regression (#4530) ───────────────────────────
+
+import { execFileSync } from "node:child_process";
+import { nativeInit, nativeAddAll, nativeCommit } from "../native-git-bridge.ts";
+
+test("init-wizard: nativeInit + nativeAddAll + nativeCommit produces a reachable HEAD (#4530)", (t) => {
+  // Regression: showProjectInit called nativeInit but never committed, leaving
+  // the branch unborn. git log and git worktree add both fail on zero-commit repos.
+  const dir = makeTempDir("git-init-commit");
+  t.after(() => { cleanup(dir); });
+
+  nativeInit(dir, "main");
+  execFileSync("git", ["config", "user.email", "test@test.com"], { cwd: dir });
+  execFileSync("git", ["config", "user.name", "Test"], { cwd: dir });
+  writeFileSync(join(dir, ".gitignore"), "*.log\n", "utf-8");
+
+  nativeAddAll(dir);
+  nativeCommit(dir, "chore: init project");
+
+  // git log must succeed (was: fatal: your current branch 'main' does not have any commits yet)
+  const subject = execFileSync("git", ["log", "-1", "--format=%s"], {
+    cwd: dir,
+    encoding: "utf-8",
+  }).trim();
+  assert.equal(subject, "chore: init project");
+});
+
+test("init-wizard: default branch detection does not prefer checked-out feature branch", (t) => {
+  const dir = makeTempDir("git-default-branch");
+  t.after(() => { cleanup(dir); });
+
+  execFileSync("git", ["init"], { cwd: dir });
+  execFileSync("git", ["config", "user.email", "test@test.com"], { cwd: dir });
+  execFileSync("git", ["config", "user.name", "Test"], { cwd: dir });
+  writeFileSync(join(dir, "README.md"), "# test\n", "utf-8");
+  execFileSync("git", ["add", "."], { cwd: dir });
+  execFileSync("git", ["commit", "-m", "init"], { cwd: dir });
+  execFileSync("git", ["branch", "-M", "main"], { cwd: dir });
+  execFileSync("git", ["checkout", "-b", "feature/init"], { cwd: dir });
+
+  assert.equal(detectMainBranch(dir), "main");
+});
+
+test("init-wizard: v1 with both .planning/ and .gsd/ prioritizes v2", (t) => {
   const dir = makeTempDir("both-v1-v2");
   try {
     mkdirSync(join(dir, ".planning", "phases"), { recursive: true });
